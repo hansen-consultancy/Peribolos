@@ -7,6 +7,8 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
 ### Added
 
 - **Commands for writing and troubleshooting definitions**: `apps`, `render`, `check`, `new` and
@@ -47,6 +49,7 @@ GitHub are its section below.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
 
-[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0
