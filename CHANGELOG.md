@@ -1,0 +1,24 @@
+# Changelog
+
+What changed in each release of Peribolos, written for the people who use it. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org/) and are tagged `v<version>`. Each release's notes on
+GitHub are its section below.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-29
+
+### Added
+
+- **Run LINQPad 9 in a Microsoft MXC process container.** `Peribolos.exe launch linqpad9` starts
+  it with its own settings and queries, but with NuGet pointed at nuget.org only and a package
+  folder of its own: it never sees your real `NuGet.Config` or shared package cache.
+- **See which windows are contained.** Contained windows glow green, say ` [contained]` in their
+  title, carry the app's icon with a green dot and get their own taskbar button, which relaunches
+  the contained copy when pinned.
+- **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
+- **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
+
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0

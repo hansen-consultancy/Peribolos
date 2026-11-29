@@ -1,0 +1,121 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Peribolos;
+
+/// <summary>An app's MXC policy, resolved for this user, plus what must exist before it runs.</summary>
+/// <param name="Directories">Every read-write grant, created so the app can use it on its first run.</param>
+/// <param name="Files">Full path to content, written before every launch.</param>
+public sealed record RenderedPolicy(
+    JsonObject Policy,
+    string InstallFolder,
+    IReadOnlyList<string> Directories,
+    IReadOnlyDictionary<string, string> Files);
+
+/// <summary>
+/// Turns an <see cref="AppDefinition"/> into the policy wxc-exec runs. Pure: the environment and the
+/// file system come in as functions, so the tests can check a definition without the app installed.
+/// </summary>
+public static partial class PolicyRenderer
+{
+    /// <param name="dataFolder">The app's container-only folder, <c>{data}</c>. Only its subfolders may be granted.</param>
+    /// <param name="hostOnly">
+    /// Folders the host trusts and the container must never reach: Peribolos's install folder, and
+    /// where the policies and icons live. A grant that is one of these, inside one or above one is
+    /// refused: a container that can rewrite its policy, its relaunch icon or the program that
+    /// launches it is not contained.
+    /// </param>
+    public static RenderedPolicy Render(
+        AppDefinition app,
+        string dataFolder,
+        IReadOnlyList<string> hostOnly,
+        Func<string, string> expandEnvironment,
+        Func<string, bool> directoryExists)
+    {
+        var install = app.Install.Select(expandEnvironment).FirstOrDefault(directoryExists)
+            ?? throw new PolicyException($"{app.Name} isn't installed: none of {string.Join(", ", app.Install.Select(expandEnvironment))} exists.");
+
+        string Expand(string value)
+        {
+            var s = expandEnvironment(value.Replace("{install}", install).Replace("{data}", dataFolder));
+            if (LeftoverVariable().Match(s) is { Success: true } v)
+                throw new PolicyException($"{app.Name}: the policy uses {v.Value}, which isn't set.");
+            if (LeftoverToken().Match(s) is { Success: true } t)
+                throw new PolicyException($"{app.Name}: the policy uses {t.Value}; only {{install}} and {{data}} exist.");
+            return s;
+        }
+
+        var policy = (JsonObject)ExpandAll(app.Policy.DeepClone(), Expand)!;
+        var filesystem = policy["filesystem"] as JsonObject;
+        var readOnly = Paths(filesystem, "readonlyPaths");
+        var readWrite = Paths(filesystem, "readwritePaths");
+
+        foreach (var grant in readOnly.Concat(readWrite))
+        {
+            if (hostOnly.Any(h => Overlaps(grant, h)))
+                throw new PolicyException($"{app.Name}: the policy grants {grant}, which holds Peribolos itself or its policies.");
+            if (IsSameOrUnder(dataFolder, grant))
+                throw new PolicyException($"{app.Name}: the policy grants {grant}; grant subfolders of {{data}} instead.");
+        }
+
+        // A missing read-only folder (an optional plugins folder, say) is left out: MXC refuses a
+        // grant for a path that doesn't exist. Read-write grants are where the app keeps its state,
+        // so they are created instead.
+        if (filesystem is not null)
+        {
+            filesystem["readonlyPaths"] = new JsonArray([.. readOnly.Where(directoryExists).Select(p => JsonValue.Create(p))]);
+            filesystem["readwritePaths"] = new JsonArray([.. readWrite.Select(p => JsonValue.Create(p))]);
+        }
+
+        var directories = new List<string>(readWrite);
+        if (policy["processContainer"]?["captureDenials"]?["outputPath"]?.GetValue<string>() is { } denials)
+            directories.Add(Path.GetDirectoryName(denials)!);
+
+        var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relative, content) in app.Files)
+        {
+            var full = Path.GetFullPath(Path.Combine(dataFolder, relative));
+            if (Path.IsPathRooted(relative) || !IsSameOrUnder(full, dataFolder) || full.Length == Path.GetFullPath(dataFolder).Length)
+                throw new PolicyException($"{app.Name}: file {relative} is outside {{data}}.");
+            files[full] = content;
+        }
+
+        return new RenderedPolicy(policy, install, directories, files);
+    }
+
+    static JsonNode? ExpandAll(JsonNode? node, Func<string, string> expand) => node switch
+    {
+        JsonObject o => Rebuild(o, expand),
+        JsonArray a => new JsonArray([.. a.Select(n => ExpandAll(n?.DeepClone(), expand))]),
+        JsonValue v when v.TryGetValue<string>(out var s) => JsonValue.Create(expand(s)),
+        _ => node,
+    };
+
+    static JsonObject Rebuild(JsonObject o, Func<string, string> expand)
+    {
+        var copy = new JsonObject();
+        foreach (var (key, value) in o)
+            copy[key] = ExpandAll(value?.DeepClone(), expand);
+        return copy;
+    }
+
+    static string[] Paths(JsonObject? filesystem, string name) =>
+        filesystem?[name]?.AsArray().Select(n => Path.GetFullPath(n!.GetValue<string>())).ToArray() ?? [];
+
+    static bool Overlaps(string a, string b) => IsSameOrUnder(a, b) || IsSameOrUnder(b, a);
+
+    /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or inside it.</summary>
+    public static bool IsSameOrUnder(string path, string folder)
+    {
+        var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        return p.Equals(f, StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [GeneratedRegex(@"%[A-Za-z_][A-Za-z0-9_()]*%")]
+    private static partial Regex LeftoverVariable();
+
+    [GeneratedRegex(@"\{[a-z]+\}")]
+    private static partial Regex LeftoverToken();
+}

@@ -1,0 +1,239 @@
+using System.Text.Json.Nodes;
+
+namespace Peribolos.Tests;
+
+public class PolicyRendererTests
+{
+    const string Profile = @"C:\Users\alice";
+    const string LocalAppData = Profile + @"\AppData\Local";
+    const string Data = LocalAppData + @"\Peribolos\containers\app";
+    static readonly string[] HostOnly = [@"C:\Program Files\Peribolos", LocalAppData + @"\Peribolos\policies", LocalAppData + @"\Peribolos\icons"];
+
+    static readonly Dictionary<string, string> Env = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["USERPROFILE"] = Profile,
+        ["APPDATA"] = Profile + @"\AppData\Roaming",
+        ["LOCALAPPDATA"] = LocalAppData,
+        ["ProgramFiles"] = @"C:\Program Files",
+    };
+
+    static string Expand(string s)
+    {
+        foreach (var (k, v) in Env) s = s.Replace($"%{k}%", v, StringComparison.OrdinalIgnoreCase);
+        return s;
+    }
+
+    static RenderedPolicy Render(AppDefinition app, Func<string, bool>? exists = null) =>
+        PolicyRenderer.Render(app, Data, HostOnly, Expand, exists ?? (_ => true));
+
+    static AppDefinition App(string readonlyPaths = "\"{install}\"", string readwritePaths = "\"{data}\\\\Roaming\"", string files = "{}") =>
+        AppDefinition.Parse($$"""
+            {
+              "id": "app", "name": "App", "exe": "app.exe", "install": ["%ProgramFiles%\\App"],
+              "files": {{files}},
+              "policy": {
+                "containment": "processcontainer",
+                "process": { "commandLine": "\"{install}\\app.exe\"", "env": ["APPDATA={data}\\Roaming"] },
+                "filesystem": { "readonlyPaths": [{{readonlyPaths}}], "readwritePaths": [{{readwritePaths}}] }
+              }
+            }
+            """, "test");
+
+    static string[] Grants(RenderedPolicy r, string name) =>
+        [.. r.Policy["filesystem"]![name]!.AsArray().Select(n => n!.GetValue<string>())];
+
+    static AppDefinition Shipped(string id) =>
+        AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps")]).Single(a => a.Id == id);
+
+    [Test]
+    public void Tokens_and_variables_resolve_for_this_user()
+    {
+        var r = Render(App());
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.InstallFolder, Is.EqualTo(@"C:\Program Files\App"));
+            Assert.That(r.Policy["process"]!["commandLine"]!.GetValue<string>(), Is.EqualTo("\"C:\\Program Files\\App\\app.exe\""));
+            Assert.That(r.Policy["process"]!["env"]![0]!.GetValue<string>(), Is.EqualTo("APPDATA=" + Data + @"\Roaming"));
+            Assert.That(Grants(r, "readwritePaths"), Is.EqualTo(new[] { Data + @"\Roaming" }));
+        });
+    }
+
+    [Test]
+    public void The_first_install_folder_that_exists_wins()
+    {
+        var app = App() with { Install = [@"D:\Missing", "%ProgramFiles%\\App"] };
+        Assert.That(Render(app, p => !p.StartsWith(@"D:\")).InstallFolder, Is.EqualTo(@"C:\Program Files\App"));
+    }
+
+    [Test]
+    public void An_app_that_is_not_installed_is_refused_with_its_name() =>
+        Assert.That(() => Render(App(), _ => false), Throws.TypeOf<PolicyException>().With.Message.Contains("App isn't installed"));
+
+    [Test]
+    public void A_missing_readonly_folder_is_left_out_and_readwrite_folders_are_created()
+    {
+        var r = Render(App(readonlyPaths: "\"{install}\", \"%USERPROFILE%\\\\Plugins\"", readwritePaths: "\"%APPDATA%\\\\App\""),
+            p => !p.EndsWith("Plugins"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grants(r, "readonlyPaths"), Is.EqualTo(new[] { @"C:\Program Files\App" }));
+            Assert.That(r.Directories, Does.Contain(Profile + @"\AppData\Roaming\App"));
+        });
+    }
+
+    [TestCase("\"C:\\\\Program Files\\\\Peribolos\"", TestName = "Peribolos's install folder")]
+    [TestCase("\"C:\\\\Program Files\"", TestName = "a folder above Peribolos's install folder")]
+    [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\\\\policies\\\\app.json\"", TestName = "a policy file")]
+    [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\"", TestName = "Peribolos's whole state folder")]
+    [TestCase("\"%LOCALAPPDATA%\"", TestName = "all of LocalAppData")]
+    [TestCase("\"{data}\"", TestName = "the data folder itself, not a subfolder")]
+    public void A_grant_reaching_host_only_state_is_refused(string grant) =>
+        Assert.That(() => Render(App(readwritePaths: grant)), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void A_readonly_grant_reaching_host_only_state_is_refused_too() =>
+        Assert.That(() => Render(App(readonlyPaths: "\"%LOCALAPPDATA%\\\\Peribolos\"")), Throws.TypeOf<PolicyException>());
+
+    [TestCase("\"%NOT_SET%\\\\x\"")]
+    [TestCase("\"{home}\\\\x\"")]
+    public void An_unresolved_variable_or_token_is_refused(string grant) =>
+        Assert.That(() => Render(App(readwritePaths: grant)), Throws.TypeOf<PolicyException>());
+
+    [TestCase("""{ "..\\escape.txt": "x" }""")]
+    [TestCase("""{ "C:\\Windows\\x.txt": "x" }""")]
+    public void A_seeded_file_outside_the_data_folder_is_refused(string files) =>
+        Assert.That(() => Render(App(files: files)), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void Seeded_files_land_under_the_data_folder() =>
+        Assert.That(Render(App(files: """{ "Roaming\\NuGet\\NuGet.Config": "<configuration />" }""")).Files.Keys,
+            Is.EqualTo(new[] { Data + @"\Roaming\NuGet\NuGet.Config" }));
+
+    [TestCase("Bad Id")]
+    [TestCase("../x")]
+    public void An_id_that_is_not_a_plain_name_is_refused(string id) =>
+        Assert.That(() => AppDefinition.Parse($$"""{ "id": "{{id}}", "name": "x", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""", "test"),
+            Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void A_later_folder_replaces_a_definition_with_the_same_id()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "peribolos-tests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string Write(string folder, string name)
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(root, folder)).FullName;
+                File.WriteAllText(Path.Combine(dir, "app.json"), $$"""{ "id": "app", "name": "{{name}}", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""");
+                return dir;
+            }
+            var apps = AppDefinition.LoadAll([Write("shipped", "Shipped"), Write("user", "Mine"), Path.Combine(root, "missing")]);
+            Assert.That(apps.Single().Name, Is.EqualTo("Mine"));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
+    public void Every_shipped_definition_renders()
+    {
+        var apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps")]);
+        Assert.That(apps, Is.Not.Empty);
+        foreach (var app in apps)
+            Assert.That(() => Render(app), Throws.Nothing, app.Id);
+    }
+
+    // The LINQPad 9 policy's promises (README, "LINQPad 9").
+
+    [Test]
+    public void LINQPad_gets_its_own_settings_and_queries_and_a_container_only_NuGet()
+    {
+        var r = Render(Shipped("linqpad9"));
+        var env = r.Policy["process"]!["env"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grants(r, "readwritePaths"), Is.SupersetOf(new[]
+            {
+                Profile + @"\AppData\Roaming\LINQPad",
+                LocalAppData + @"\LINQPad",
+                Profile + @"\Documents\LINQPad Queries",
+            }));
+            Assert.That(env, Is.SupersetOf(new[]
+            {
+                "APPDATA=" + Data + @"\Roaming",
+                "LOCALAPPDATA=" + Data + @"\Local",
+                "NUGET_PACKAGES=" + Data + @"\nuget-packages",
+            }));
+            var config = r.Files[Data + @"\Roaming\NuGet\NuGet.Config"];
+            Assert.That(config, Does.Contain("<clear />").And.Contain("https://api.nuget.org/v3/index.json"));
+            Assert.That(config.Split("<add ").Length - 1, Is.EqualTo(1), "nuget.org is the only source");
+        });
+    }
+
+    [TestCase(Profile + @"\.nuget\packages", TestName = "the shared NuGet packages folder (a plugin could plant packages your builds use)")]
+    [TestCase(@"C:\ProgramData\LINQPad", TestName = "LINQPad's update cache (uncontained LINQPad installs from it)")]
+    [TestCase(Profile + @"\AppData\Roaming\NuGet", TestName = "the real NuGet.Config (private feed credentials)")]
+    [TestCase(@"D:\", TestName = "a Dev Drive or any other drive")]
+    public void LINQPad_never_gets(string folder)
+    {
+        var r = Render(Shipped("linqpad9"));
+        var grants = Grants(r, "readonlyPaths").Concat(Grants(r, "readwritePaths"));
+        Assert.That(grants.Where(g => PolicyRenderer.IsSameOrUnder(g, folder) || PolicyRenderer.IsSameOrUnder(folder, g)), Is.Empty);
+    }
+
+    [Test]
+    public void LINQPad_plugins_are_readonly_so_a_contained_copy_cannot_plant_one()
+    {
+        var r = Render(Shipped("linqpad9"));
+        var plugins = Profile + @"\Documents\LINQPad Plugins";
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grants(r, "readonlyPaths"), Does.Contain(plugins));
+            Assert.That(Grants(r, "readwritePaths"), Does.Not.Contain(plugins));
+        });
+    }
+
+    [Test]
+    public void LINQPad_cannot_reach_the_host_loopback_or_accept_connections()
+    {
+        var ingress = Render(Shipped("linqpad9")).Policy["network"]!["ingress"]!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(ingress["default"]!.GetValue<string>(), Is.EqualTo("deny"));
+            Assert.That(ingress["hostLoopback"]!.GetValue<string>(), Is.EqualTo("deny"));
+        });
+    }
+
+    [Test]
+    public void Rendering_leaves_the_definition_untouched()
+    {
+        var app = App();
+        var before = app.Policy.ToJsonString();
+        Render(app);
+        Assert.That(app.Policy.ToJsonString(), Is.EqualTo(before));
+    }
+
+    [Test]
+    public void Find_matches_id_name_shortcut_name_and_program()
+    {
+        var apps = new[] { App() };
+        Assert.Multiple(() =>
+        {
+            foreach (var name in new[] { "app", "APP", "App (contained)", "app.exe" })
+                Assert.That(AppDefinition.Find(apps, name), Is.Not.Null, name);
+            Assert.That(AppDefinition.Find(apps, "other"), Is.Null);
+            Assert.That(AppDefinition.Find(apps, null), Is.Null);
+        });
+    }
+
+    [Test]
+    public void Non_string_policy_values_survive()
+    {
+        var app = App() with { Policy = JsonNode.Parse("""{ "process": { "timeout": 0, "inheritDefaultEnv": true } }""")!.AsObject() };
+        var p = Render(app).Policy["process"]!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(p["timeout"]!.GetValue<int>(), Is.EqualTo(0));
+            Assert.That(p["inheritDefaultEnv"]!.GetValue<bool>(), Is.True);
+        });
+    }
+}

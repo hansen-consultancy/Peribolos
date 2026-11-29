@@ -1,0 +1,156 @@
+name: release
+
+# Peribolos, packaged with Velopack and published as a GitHub release, signed with the same Azure
+# Artifact Signing profile as Tiresias. Microsoft MXC's wxc-exec.exe ships inside the package with
+# Microsoft's own signature. docs/releasing.md has the steps and the one-time setup.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the release and upload the packages
+  id-token: write # sign in to Azure through GitHub OIDC: no stored secret
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    # The Azure federated credential trusts this environment, not a tag name (it takes no wildcards).
+    environment: release
+    steps:
+      # Everything signing needs comes from variables (repository or environment); no values live in
+      # this file.
+      - name: Check signing configuration
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: |
+          missing=""
+          for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE; do
+            eval "value=\${$name:-}"
+            [ -z "$value" ] && missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Code signing is not set up::Missing variables:$missing. An unsigned release is not published. See docs/releasing.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Version and release notes
+        id: meta
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+          sh .github/scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Test
+        run: dotnet test src/Peribolos.Tests/Peribolos.Tests.csproj -c Release
+
+      # Self-contained, once per architecture. wxc-exec.exe goes into mxc\ beside Peribolos.exe, only
+      # after its archive matches the pinned SHA-256 and the program is signed by Microsoft.
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = '${{ steps.meta.outputs.version }}'
+          foreach ($pair in @(@('win-x64', 'x64'), @('win-arm64', 'arm64'))) {
+            $rid, $arch = $pair
+            dotnet publish src/Peribolos -c Release -r $rid --self-contained -p:Version=$v -o publish/$rid
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            ./.github/scripts/fetch-mxc.ps1 -Arch $arch -OutDir publish/$rid/mxc
+          }
+
+      - name: Azure sign-in (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Signing metadata
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/signing.json" <<JSON
+          {
+            "Endpoint": "${{ vars.AZURE_SIGNING_ENDPOINT }}",
+            "CodeSigningAccountName": "${{ vars.AZURE_SIGNING_ACCOUNT }}",
+            "CertificateProfileName": "${{ vars.AZURE_SIGNING_PROFILE }}"
+          }
+          JSON
+
+      - name: Install vpk
+        run: dotnet tool install --global vpk --version 1.2.161
+
+      # The previous release's full package lets vpk build a delta. Each architecture is its own
+      # Velopack channel, so an install only ever updates to its own.
+      - name: Previous release
+        shell: bash
+        run: |
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --outputDir Releases --pre || true
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" --outputDir Releases --pre --channel win-arm64 || true
+
+      - name: Pack
+        shell: bash
+        run: |
+          # Not "Peribolos": Velopack installs to %LOCALAPPDATA%\{packId} and deletes that whole folder
+          # on uninstall, and %LOCALAPPDATA%\Peribolos holds each app's container-only data.
+          for rid in win-x64 win-arm64; do
+            channel=""; [ "$rid" = "win-arm64" ] && channel="--channel win-arm64"
+            vpk pack --packId PeribolosApp --packTitle Peribolos --packAuthors "Peribolos contributors" \
+              --packVersion "${{ steps.meta.outputs.version }}" --packDir publish/$rid --mainExe Peribolos.exe \
+              --runtime $rid $channel \
+              --icon assets/peribolos.ico --releaseNotes "$RUNNER_TEMP/notes.md" --outputDir Releases \
+              --azureTrustedSignFile "$RUNNER_TEMP/signing.json"
+          done
+
+      # vpk signs Peribolos.exe and every other unsigned binary, then the installer. Stop here if
+      # anything came out unsigned or untimestamped (Artifact Signing certificates live three days, so
+      # an untimestamped signature stops verifying soon after), or if wxc-exec.exe no longer carries
+      # Microsoft's signature.
+      - name: Verify signatures
+        shell: pwsh
+        run: |
+          $fulls = @(Get-ChildItem Releases -Filter "*-${{ steps.meta.outputs.version }}*-full.nupkg")
+          $ours = @(); $mxc = @()
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/full" | Out-Null
+          foreach ($full in $fulls) {
+            $into = "$env:RUNNER_TEMP/full/$($full.BaseName)"
+            Copy-Item $full.FullName "$into.zip"   # Expand-Archive only takes a .zip name
+            Expand-Archive "$into.zip" -DestinationPath $into -Force
+            $exe = @(Get-ChildItem $into -Filter Peribolos.exe -File -Recurse)
+            $wxc = @(Get-ChildItem $into -Filter wxc-exec.exe -File -Recurse)
+            if ($exe.Count -ne 1 -or $wxc.Count -ne 1) { throw "Expected one Peribolos.exe and one wxc-exec.exe in $($full.Name)" }
+            $ours += $exe; $mxc += $wxc
+          }
+          $ours += @(Get-ChildItem Releases -Filter *-Setup.exe)
+          $bad = @($ours | Where-Object { $s = Get-AuthenticodeSignature $_.FullName; $s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate })
+          $bad += @($mxc | Where-Object { $s = Get-AuthenticodeSignature $_.FullName; $s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation, O=Microsoft Corporation,' })
+          # Two architectures: two full packages and two installers.
+          if ($fulls.Count -lt 2 -or $ours.Count -lt 4 -or $bad) {
+            Write-Output "::error title=Unsigned, untimestamped or re-signed files::$($bad.Name -join ', ')"
+            exit 1
+          }
+          $ours + $mxc | ForEach-Object { $s = Get-AuthenticodeSignature $_.FullName; "{0}: {1}, timestamped by {2}" -f $_.Name, $s.SignerCertificate.Subject, $s.TimeStamperCertificate.Subject }
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${{ steps.meta.outputs.version }}"
+          pre=""; [ "${{ steps.meta.outputs.prerelease }}" = "true" ] && pre="--prerelease"
+          # Only this version's files: the downloaded previous package is already on its own release.
+          mapfile -d '' files < <(find Releases -maxdepth 1 -type f \( -name "*$v*" -o -name "*-Setup.exe" -o -name "*-Portable.zip" -o -name "releases.*.json" -o -name "RELEASES*" -o -name "assets.*.json" \) -print0)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Peribolos $v" --notes-file "$RUNNER_TEMP/notes.md" $pre "${files[@]}"
