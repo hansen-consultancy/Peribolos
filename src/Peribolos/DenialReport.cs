@@ -16,6 +16,8 @@ public static class DenialReport
     {
         /// <summary>Not covered by any grant: the candidates for a new one.</summary>
         Ungranted,
+        /// <summary>Inside a read-write grant, refused all the same: the grant didn't take, so widening it won't help.</summary>
+        Granted,
         /// <summary>A write inside a read-only grant: refused on purpose.</summary>
         ReadOnlyGrant,
         /// <summary>Probes every app makes and none needs: PATH folders, drive roots, folders above a grant, desktop.ini.</summary>
@@ -58,6 +60,8 @@ public static class DenialReport
                 return (Kind.Noise, folder);
             if (readOnly.FirstOrDefault(g => PolicyRenderer.IsSameOrUnder(resource, g)) is { } ro && d.AccessType != "read")
                 return (Kind.ReadOnlyGrant, ro);
+            if (readWrite.FirstOrDefault(g => PolicyRenderer.IsSameOrUnder(resource, g)) is { } rw)
+                return (Kind.Granted, rw);
             return (Kind.Ungranted, folder);
         }
 

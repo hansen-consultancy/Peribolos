@@ -41,6 +41,17 @@ public class DenialReportTests
         });
     }
 
+    [Test]
+    public void A_denial_inside_a_readwrite_grant_is_the_grant_not_taking()
+    {
+        var e = Single(File(@"C:\Users\alice\AppData\Roaming\App", "write"), File(@"C:\Users\alice\AppData\Roaming\App\sub", "write"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(e.Kind, Is.EqualTo(DenialReport.Kind.Granted));
+            Assert.That(e.Folder, Is.EqualTo(@"C:\Users\alice\AppData\Roaming\App"));
+        });
+    }
+
     [TestCase(@"C:\Tools\bin", TestName = "a PATH folder")]
     [TestCase(@"C:\Tools\bin\app.exe", TestName = "a program looked up on PATH")]
     [TestCase(@"D:\", TestName = "a drive root")]
