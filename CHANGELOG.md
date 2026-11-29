@@ -7,6 +7,15 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+### Added
+
+- **`*` segments in `profileFiles`** host paths, for folder names generated per user.
+
+### Fixed
+
+- **LINQPad 9 is licensed contained.** Your licence needs two more files than `license.xml`:
+  its cache token and a file LINQPad keeps in .NET's IsolatedStorage. All three are copied in.
+
 ## [0.1.2] - 2026-11-29
 
 ### Added

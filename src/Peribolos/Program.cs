@@ -134,7 +134,8 @@ static class Program
     /// Copies files into the container's LocalAppData. The process container gives every launch a new
     /// profile, <c>Packages\sandbox.{guid}\AC</c>, so the copy races the app: it is made the moment the
     /// profile appears, before a .NET app has finished starting. A missing source is skipped, and a
-    /// profile that never appears leaves the app without the files rather than failing the launch.
+    /// profile that never appears leaves the app without the files rather than failing the launch. A
+    /// source with <c>*</c> segments copies every match: see <see cref="ProfileFileMatch"/>.
     /// Two launches within the same moment could each pick the other's profile.
     /// </summary>
     static void SeedProfile(IReadOnlyDictionary<string, string> files, DateTime started)
@@ -151,7 +152,9 @@ static class Program
                 .FirstOrDefault(Directory.Exists);
             if (profile is not null)
             {
-                foreach (var (relative, source) in files.Where(f => File.Exists(f.Value)))
+                foreach (var (relative, source) in files
+                    .SelectMany(f => ProfileFileMatch.Expand(f.Key, f.Value, Names))
+                    .Where(f => File.Exists(f.Source)))
                 {
                     var target = Path.Combine(profile, relative);
                     try
@@ -165,6 +168,12 @@ static class Program
             }
             Thread.Sleep(10);
         }
+    }
+
+    static IEnumerable<string> Names(string folder, string pattern)
+    {
+        try { return Directory.Exists(folder) ? [.. new DirectoryInfo(folder).EnumerateFileSystemInfos(pattern).Select(i => i.Name)] : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>The app's policy for this user, as <c>launch</c> runs it. Throws <see cref="PolicyException"/>.</summary>
