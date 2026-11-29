@@ -43,6 +43,7 @@
     },
     "ui": { "disable": false, "clipboard": "all", "injection": false },
     "processContainer": {
+      "capabilities": ["smbios"],
       "captureDenials": { "mode": "block", "outputPath": "{data}\\denials\\denials.json" }
     }
   }

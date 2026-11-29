@@ -11,6 +11,7 @@ GitHub are its section below.
 
 - **LINQPad 9 starts contained.** It can read a per-user .NET (`%DOTNET_ROOT%`) and its snippets,
   finds your queries in a Documents folder redirected to OneDrive, and gets its temp folder.
+- **LINQPad 9 may read the machine's hardware identity**, which its licence check needs.
 
 ## [0.1.0] - 2026-11-29
 

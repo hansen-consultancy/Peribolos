@@ -65,6 +65,8 @@ The shipped `linqpad9` definition:
 - never gets the shared NuGet packages folder (`%USERPROFILE%\.nuget\packages`, where it could
   plant packages your own builds then use), `C:\ProgramData\LINQPad` (the update cache your
   uncontained LINQPad installs from) or a Dev Drive compile folder;
+- may read the machine's hardware identity (the `smbios` capability), which LINQPad's licence
+  check needs; this identifies the machine but reaches no files;
 - may connect out; nothing may connect in, including from the host's loopback.
 
 ## What it protects, and what it doesn't

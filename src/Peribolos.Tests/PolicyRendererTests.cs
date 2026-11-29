@@ -233,6 +233,12 @@ public class PolicyRendererTests
         Assert.That(Render(Shipped("linqpad9")).Policy["process"]!["env"]!.AsArray().Select(n => n!.GetValue<string>().ToUpperInvariant()),
             Has.None.StartsWith("LOCALAPPDATA=").And.None.StartsWith("TEMP=").And.None.StartsWith("TMP="));
 
+    // LINQPad's licence check reads the machine's identity from SMBIOS; without it the licence is not used.
+    [Test]
+    public void LINQPad_may_read_the_machine_identity_only() =>
+        Assert.That(Render(Shipped("linqpad9")).Policy["processContainer"]!["capabilities"]!.AsArray().Select(n => n!.GetValue<string>()),
+            Is.EqualTo(new[] { "smbios" }));
+
     [Test]
     public void LINQPad_cannot_reach_the_host_loopback_or_accept_connections()
     {
