@@ -47,7 +47,56 @@ public sealed partial record AppDefinition(
         var files = Strings(root["files"]);
         var profileFiles = Strings(root["profileFiles"]);
         var policy = root["policy"] as JsonObject ?? throw new PolicyException($"{source}: \"policy\" is missing.");
-        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy);
+        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy) { Source = source };
+    }
+
+    /// <summary>Where the definition was read from: its file, for one loaded by <see cref="LoadAll"/>.</summary>
+    public string Source { get; init; } = "";
+
+    /// <summary>
+    /// A starting definition for a program: it may read its install folder and nothing else of yours,
+    /// connect out but not be connected to, and logs what it was refused, so <c>denials</c> can say
+    /// which grants it needs.
+    /// </summary>
+    public static string Scaffold(string id, string name, string exePath)
+    {
+        if (!IdPattern().IsMatch(id))
+            throw new PolicyException($"\"{id}\": an id is lowercase letters, digits and dashes.");
+        var exe = Path.GetFileName(exePath);
+        var definition = new JsonObject
+        {
+            ["id"] = id,
+            ["name"] = name,
+            ["exe"] = exe,
+            ["install"] = new JsonArray(Path.GetDirectoryName(Path.GetFullPath(exePath))),
+            ["policy"] = new JsonObject
+            {
+                ["version"] = "1.0.0",
+                ["containment"] = "processcontainer",
+                ["process"] = new JsonObject
+                {
+                    ["commandLine"] = $"\"{{install}}\\{exe}\"",
+                    ["timeout"] = 0,
+                    ["inheritDefaultEnv"] = true,
+                },
+                ["filesystem"] = new JsonObject
+                {
+                    ["readonlyPaths"] = new JsonArray("{install}"),
+                    ["readwritePaths"] = new JsonArray(),
+                },
+                ["network"] = new JsonObject
+                {
+                    ["egress"] = new JsonObject { ["default"] = "allow" },
+                    ["ingress"] = new JsonObject { ["default"] = "deny", ["hostLoopback"] = "deny" },
+                },
+                ["ui"] = new JsonObject { ["disable"] = false, ["clipboard"] = "all", ["injection"] = false },
+                ["processContainer"] = new JsonObject
+                {
+                    ["captureDenials"] = new JsonObject { ["mode"] = "block", ["outputPath"] = "{data}\\denials\\denials.json" },
+                },
+            },
+        };
+        return definition.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     static Dictionary<string, string> Strings(JsonNode? node) =>
