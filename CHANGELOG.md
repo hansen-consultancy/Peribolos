@@ -13,8 +13,7 @@ GitHub are its section below.
   `denials`, in plain text or JSON, for you or a coding agent.
 - **`profileFiles`** in app definitions: host files copied into the container's own LocalAppData,
   which is a new, empty profile every launch.
-- **Notepad++ and Beeper** definitions. Notepad++ edits your Documents offline; Beeper keeps its
-  own data and gets none of your files.
+- **Notepad++** definition: edits your Documents, offline.
 
 ### Fixed
 

@@ -110,13 +110,10 @@ none can be added from inside), **writes** its settings (`%APPDATA%\Notepad++`) 
 and has **no network**. Files outside Documents can't be opened, not even by dragging them in. The
 Plugins Admin and the updater can't change the install folder: update Notepad++ uncontained.
 
-### Beeper
+### Apps that don't run contained yet
 
-The shipped `beeper` definition **reads** its program
-(`%LOCALAPPDATA%\Programs\BeeperTexts`), **writes** its own data (`%APPDATA%\BeeperTexts`, your
-chats and the account session) and may connect out. It gets none of your files: attachments can't
-be sent from, or saved to, your folders. Its updater (`%LOCALAPPDATA%\beepertexts-updater`) is not
-granted: update Beeper uncontained.
+**Electron apps** (Beeper, for one) exit during startup inside the process container, before they
+write a log, whatever the policy grants. No definition ships for them until that is understood.
 
 ## What it protects, and what it doesn't
 

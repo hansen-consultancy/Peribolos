@@ -305,30 +305,6 @@ public class PolicyRendererTests
         });
     }
 
-    // Beeper (README, "Beeper"): online, its own data only; its updater stays outside.
-
-    [TestCase(LocalAppData + @"\beepertexts-updater", TestName = "Beeper's updater")]
-    [TestCase(Documents, TestName = "Documents")]
-    [TestCase(Profile + @"\Downloads", TestName = "Downloads")]
-    public void Beeper_never_gets(string folder)
-    {
-        var r = Render(Shipped("beeper"));
-        var grants = Grants(r, "readonlyPaths").Concat(Grants(r, "readwritePaths"));
-        Assert.That(grants.Where(g => PolicyRenderer.IsSameOrUnder(g, folder) || PolicyRenderer.IsSameOrUnder(folder, g)), Is.Empty);
-    }
-
-    [Test]
-    public void Beeper_writes_only_its_own_data_and_its_program_is_readonly()
-    {
-        var r = Render(Shipped("beeper"));
-        Assert.Multiple(() =>
-        {
-            Assert.That(Grants(r, "readwritePaths"), Is.EqualTo(new[] { Profile + @"\AppData\Roaming\BeeperTexts" }));
-            Assert.That(Grants(r, "readonlyPaths"), Is.EqualTo(new[] { LocalAppData + @"\Programs\BeeperTexts" }));
-            Assert.That(r.Policy["network"]!["ingress"]!["hostLoopback"]!.GetValue<string>(), Is.EqualTo("deny"));
-        });
-    }
-
     [Test]
     public void A_scaffold_parses_and_renders_with_only_its_install_folder_readable()
     {
