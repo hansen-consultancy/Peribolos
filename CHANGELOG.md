@@ -13,9 +13,13 @@ GitHub are its section below.
   `denials`, in plain text or JSON, for you or a coding agent.
 - **`profileFiles`** in app definitions: host files copied into the container's own LocalAppData,
   which is a new, empty profile every launch.
+- **Notepad++ and Beeper** definitions. Notepad++ edits your Documents offline; Beeper keeps its
+  own data and gets none of your files.
 
 ### Fixed
 
+- **An invalid definition no longer stops Peribolos**: it is skipped, and named when you launch or
+  run a command.
 - **LINQPad 9 uses your licence**: it gets a copy of `license.xml` at launch.
 
 ### Changed

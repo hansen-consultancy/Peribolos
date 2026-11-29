@@ -154,6 +154,28 @@ public class PolicyRendererTests
     }
 
     [Test]
+    public void An_invalid_definition_is_skipped_and_reported_without_hiding_the_others()
+    {
+        var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "peribolos-tests-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "good.json"), """{ "id": "good", "name": "Good", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""");
+            File.WriteAllText(Path.Combine(root, "broken.json"), "{ not json");
+            File.WriteAllText(Path.Combine(root, "bad.json"), """{ "id": "Bad Id", "name": "x", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""");
+            var problems = new List<string>();
+            var apps = AppDefinition.LoadAll([root], problems);
+            Assert.Multiple(() =>
+            {
+                Assert.That(apps.Select(a => a.Id), Is.EqualTo(new[] { "good" }));
+                Assert.That(problems, Has.Count.EqualTo(2));
+                Assert.That(problems, Has.Some.Contains("broken.json").And.Some.Contains("bad.json"));
+                Assert.That(() => AppDefinition.LoadAll([root]), Throws.Exception, "without a problems list it still throws");
+            });
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Test]
     public void Every_shipped_definition_renders()
     {
         var apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps")]);
@@ -266,6 +288,44 @@ public class PolicyRendererTests
         {
             Assert.That(ingress["default"]!.GetValue<string>(), Is.EqualTo("deny"));
             Assert.That(ingress["hostLoopback"]!.GetValue<string>(), Is.EqualTo("deny"));
+        });
+    }
+
+    // Notepad++ (README, "Notepad++"): an offline editor of your Documents.
+
+    [Test]
+    public void NotepadPP_edits_Documents_and_its_settings_offline()
+    {
+        var r = Render(Shipped("notepadpp"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grants(r, "readwritePaths"), Is.EquivalentTo(new[] { Profile + @"\AppData\Roaming\Notepad++", Documents }));
+            Assert.That(Grants(r, "readonlyPaths"), Is.EqualTo(new[] { @"C:\Program Files\Notepad++" }));
+            Assert.That(r.Policy["network"]!["egress"]!["default"]!.GetValue<string>(), Is.EqualTo("deny"));
+        });
+    }
+
+    // Beeper (README, "Beeper"): online, its own data only; its updater stays outside.
+
+    [TestCase(LocalAppData + @"\beepertexts-updater", TestName = "Beeper's updater")]
+    [TestCase(Documents, TestName = "Documents")]
+    [TestCase(Profile + @"\Downloads", TestName = "Downloads")]
+    public void Beeper_never_gets(string folder)
+    {
+        var r = Render(Shipped("beeper"));
+        var grants = Grants(r, "readonlyPaths").Concat(Grants(r, "readwritePaths"));
+        Assert.That(grants.Where(g => PolicyRenderer.IsSameOrUnder(g, folder) || PolicyRenderer.IsSameOrUnder(folder, g)), Is.Empty);
+    }
+
+    [Test]
+    public void Beeper_writes_only_its_own_data_and_its_program_is_readonly()
+    {
+        var r = Render(Shipped("beeper"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grants(r, "readwritePaths"), Is.EqualTo(new[] { Profile + @"\AppData\Roaming\BeeperTexts" }));
+            Assert.That(Grants(r, "readonlyPaths"), Is.EqualTo(new[] { LocalAppData + @"\Programs\BeeperTexts" }));
+            Assert.That(r.Policy["network"]!["ingress"]!["hostLoopback"]!.GetValue<string>(), Is.EqualTo("deny"));
         });
     }
 
