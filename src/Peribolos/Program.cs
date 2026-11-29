@@ -4,6 +4,7 @@
 //   Peribolos.exe launch <app>     start an app in its MXC policy (starts tray mode too)
 //   Peribolos.exe shortcut <app>   add "<app> (contained)" to the Start menu
 //   Peribolos.exe list             print visible windows and whether each is contained
+//   Peribolos.exe apps|render|check|new|denials   write and troubleshoot app definitions (Cli.cs)
 //
 // "Contained" is read from the window's process token (TokenIsAppContainer), never from how it was
 // launched: an uncontained copy of the same program can't get the glow.
@@ -25,7 +26,7 @@ static class Program
     public static readonly string Icons = Path.Combine(Root, "icons");
     static readonly string Containers = Path.Combine(Root, "containers");
     /// <summary>The user's own definitions; one with a shipped app's id replaces it.</summary>
-    static readonly string UserApps = Path.Combine(Root, "apps");
+    public static readonly string UserApps = Path.Combine(Root, "apps");
 
     public static IReadOnlyList<AppDefinition> Apps { get; private set; } = [];
 
@@ -33,15 +34,19 @@ static class Program
     static int Main(string[] args)
     {
         VelopackApp.Build().Run();
+        var console = args.FirstOrDefault() is { } command && (command == "list" || Cli.Commands.Contains(command));
+        if (console) Native.AttachConsole(-1);
         try
         {
             Apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps]);
         }
         catch (Exception e) when (e is PolicyException or JsonException or IOException)
         {
-            MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (console) Console.Error.WriteLine(e.Message);
+            else MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+        if (console && args[0] != "list") return Cli.Run(args);
 
         switch (args.FirstOrDefault())
         {
@@ -50,7 +55,7 @@ static class Program
             case "shortcut": return Shortcut(args.ElementAtOrDefault(1));
             case null: break;
             default:
-                MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app>, shortcut <app> or list.", Title);
+                MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app>, shortcut <app>, list, apps, render <app>, check <file>, new <id> --exe <path> or denials <app>.", Title);
                 return 2;
         }
 
@@ -63,7 +68,6 @@ static class Program
 
     static int List()
     {
-        Native.AttachConsole(-1);
         foreach (var w in Native.TopLevelWindows())
         {
             var pid = Native.ProcessId(w);
@@ -94,7 +98,7 @@ static class Program
         RenderedPolicy rendered;
         try
         {
-            rendered = PolicyRenderer.Render(app, Path.Combine(Containers, app.Id), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
+            rendered = Render(app);
         }
         catch (PolicyException e)
         {
@@ -163,6 +167,13 @@ static class Program
             Thread.Sleep(10);
         }
     }
+
+    /// <summary>The app's policy for this user, as <c>launch</c> runs it. Throws <see cref="PolicyException"/>.</summary>
+    public static RenderedPolicy Render(AppDefinition app) =>
+        PolicyRenderer.Render(app, DataFolder(app), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
+
+    /// <summary>The app's container-only folder, <c>{data}</c>.</summary>
+    public static string DataFolder(AppDefinition app) => Path.Combine(Containers, app.Id);
 
     /// <summary>Folders no policy may grant: see <see cref="PolicyRenderer.Render"/>.</summary>
     static string[] HostOnly => [AppContext.BaseDirectory, Policies, Icons];

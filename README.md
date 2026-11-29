@@ -31,6 +31,34 @@ packs it.
 
 `<app>` is an app definition's id, name or program name.
 
+### Writing and troubleshooting definitions
+
+These print to the console (JSON with `--json`, errors on stderr) and exit 0 when done, 1 when
+something failed and 2 when the command wasn't understood. A person or a coding agent can drive them.
+
+| Command | What it does |
+|---|---|
+| `apps [--json]` | Lists every definition, shipped or yours, with its file. |
+| `render <app>` | Prints the policy `launch` would run for you, plus the folders it creates and the files it writes and copies. Launches nothing. |
+| `check <file>` | Parses a definition and renders it for you, or says what is wrong. |
+| `new <id> --exe <path> [--name <name>]` | Writes a starting definition to `%LOCALAPPDATA%\Peribolos\apps\<id>.json`: the program may read its install folder and nothing else, connect out, and its refusals are logged. |
+| `denials <app> [--all] [--json]` | Summarises the app's newest denial log, grouped by folder: what no grant covers first, then writes refused inside a read-only grant. `--all` adds the noise (PATH probes, drive roots, folders above a grant) and denials no file grant can fix. |
+
+The loop for a new app: `new`, `launch`, use the app and close it (MXC writes the denial log on
+exit), `denials`, add the grants it really needs, `check`, again. Grant the narrowest folder that
+works; `denials` only says what was refused, not what is safe to allow.
+
+Peribolos is a Windows program, not a console one, so PowerShell doesn't wait for it: pipe it
+(`Peribolos.exe apps | Out-String`) to get its output in order.
+
+> [!WARNING]
+> An agent running inside the Claude desktop app works under its app-package (MSIX) file-system
+> virtualization: what it writes under `%LOCALAPPDATA%` or `%APPDATA%`, and every program it
+> starts, lands in `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache` instead of your profile. An
+> install or a `launch` it runs tests that copy, not yours, and its `new` writes a definition you
+> won't see. Let the agent read (`apps`, `render`, `check`, `denials`) and edit files in the
+> repository; install, `launch` and `new` from your own terminal.
+
 ## App definitions
 
 Each app is one JSON file: its id, display name, program, the folders it may be installed in, and

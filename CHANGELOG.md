@@ -9,6 +9,8 @@ GitHub are its section below.
 
 ### Added
 
+- **Commands for writing and troubleshooting definitions**: `apps`, `render`, `check`, `new` and
+  `denials`, in plain text or JSON, for you or a coding agent.
 - **`profileFiles`** in app definitions: host files copied into the container's own LocalAppData,
   which is a new, empty profile every launch.
 
