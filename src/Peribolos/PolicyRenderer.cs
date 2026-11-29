@@ -25,9 +25,11 @@ public static partial class PolicyRenderer
     /// refused: a container that can rewrite its policy, its relaunch icon or the program that
     /// launches it is not contained.
     /// </param>
+    /// <param name="documents">The user's Documents folder, <c>{documents}</c>, which may be redirected (to OneDrive, say).</param>
     public static RenderedPolicy Render(
         AppDefinition app,
         string dataFolder,
+        string documents,
         IReadOnlyList<string> hostOnly,
         Func<string, string> expandEnvironment,
         Func<string, bool> directoryExists)
@@ -35,17 +37,26 @@ public static partial class PolicyRenderer
         var install = app.Install.Select(expandEnvironment).FirstOrDefault(directoryExists)
             ?? throw new PolicyException($"{app.Name} isn't installed: none of {string.Join(", ", app.Install.Select(expandEnvironment))} exists.");
 
-        string Expand(string value)
+        string? TryExpand(string value)
         {
-            var s = expandEnvironment(value.Replace("{install}", install).Replace("{data}", dataFolder));
-            if (LeftoverVariable().Match(s) is { Success: true } v)
-                throw new PolicyException($"{app.Name}: the policy uses {v.Value}, which isn't set.");
+            var s = expandEnvironment(value.Replace("{install}", install).Replace("{data}", dataFolder).Replace("{documents}", documents));
             if (LeftoverToken().Match(s) is { Success: true } t)
-                throw new PolicyException($"{app.Name}: the policy uses {t.Value}; only {{install}} and {{data}} exist.");
-            return s;
+                throw new PolicyException($"{app.Name}: the policy uses {t.Value}; only {{install}}, {{data}} and {{documents}} exist.");
+            return LeftoverVariable().IsMatch(s) ? null : s;
         }
 
-        var policy = (JsonObject)ExpandAll(app.Policy.DeepClone(), Expand)!;
+        string Expand(string value) =>
+            TryExpand(value) ?? throw new PolicyException($"{app.Name}: the policy uses {LeftoverVariable().Match(expandEnvironment(value)).Value}, which isn't set.");
+
+        // A read-only grant naming an unset variable is left out, like a missing folder: %DOTNET_ROOT%
+        // matters only on machines where it is set. Everything else must resolve.
+        var source = (JsonObject)app.Policy.DeepClone();
+        if (source["filesystem"]?["readonlyPaths"] is JsonArray optional)
+            source["filesystem"]!["readonlyPaths"] = new JsonArray([.. optional
+                .Select(n => TryExpand(n!.GetValue<string>()))
+                .OfType<string>()
+                .Select(p => JsonValue.Create(p))]);
+        var policy = (JsonObject)ExpandAll(source, Expand)!;
         var filesystem = policy["filesystem"] as JsonObject;
         var readOnly = Paths(filesystem, "readonlyPaths");
         var readWrite = Paths(filesystem, "readwritePaths");

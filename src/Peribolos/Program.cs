@@ -94,7 +94,7 @@ static class Program
         RenderedPolicy rendered;
         try
         {
-            rendered = PolicyRenderer.Render(app, Path.Combine(Containers, app.Id), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
+            rendered = PolicyRenderer.Render(app, Path.Combine(Containers, app.Id), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
         }
         catch (PolicyException e)
         {
