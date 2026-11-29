@@ -9,6 +9,9 @@ GitHub are its section below.
 
 ### Added
 
+- **Peribolos updates itself.** The tray downloads a new release in the background and installs it
+  when it exits, or from *Restart to update*; never while a contained app runs.
+- **Shortcuts survive updates and reinstalls.** `shortcut <app> --remove` removes one for good.
 - **`*` segments in `profileFiles`** host paths, for folder names generated per user.
 
 ### Fixed
