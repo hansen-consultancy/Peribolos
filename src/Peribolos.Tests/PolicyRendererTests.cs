@@ -325,6 +325,25 @@ public class PolicyRendererTests
         Assert.That(() => AppDefinition.Scaffold("My Tool", "x", @"C:\x.exe"), Throws.TypeOf<PolicyException>());
 
     [Test]
+    public void A_scaffold_parses_and_renders_with_only_its_install_folder_readable()
+    {
+        var app = AppDefinition.Parse(AppDefinition.Scaffold("tool", "Tool", @"C:\Program Files\Tool\tool.exe"), "scaffold");
+        var r = Render(app);
+        Assert.Multiple(() =>
+        {
+            Assert.That(app.Exe, Is.EqualTo("tool.exe"));
+            Assert.That(Grants(r, "readonlyPaths"), Is.EqualTo(new[] { @"C:\Program Files\Tool" }));
+            Assert.That(Grants(r, "readwritePaths"), Is.Empty);
+            Assert.That(r.Policy["processContainer"]!["captureDenials"]!["outputPath"]!.GetValue<string>(), Does.StartWith(Data));
+            Assert.That(r.Policy["network"]!["ingress"]!["hostLoopback"]!.GetValue<string>(), Is.EqualTo("deny"));
+        });
+    }
+
+    [Test]
+    public void A_scaffold_refuses_an_id_that_is_not_a_plain_name() =>
+        Assert.That(() => AppDefinition.Scaffold("My Tool", "x", @"C:\x.exe"), Throws.TypeOf<PolicyException>());
+
+    [Test]
     public void Rendering_leaves_the_definition_untouched()
     {
         var app = App();
