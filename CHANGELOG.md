@@ -7,6 +7,8 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
 ### Added
 
 - **Run LINQPad 9 in a Microsoft MXC process container.** `Peribolos.exe launch linqpad9` starts
@@ -17,3 +19,6 @@ GitHub are its section below.
   the contained copy when pinned.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
+
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0
