@@ -76,7 +76,9 @@ The container's own LocalAppData is not yours: Windows gives every launch a new,
 (`%LOCALAPPDATA%\Packages\sandbox.{guid}\AC`) and removes it afterwards. Nothing an app keeps there
 survives a restart, and granting your real LocalAppData folder doesn't change where the app looks.
 `profileFiles` maps a path inside that profile to a host file Peribolos copies there the moment the
-profile appears, racing the app's startup; a missing host file is skipped.
+profile appears, racing the app's startup; a missing host file is skipped. A `*` segment in the
+host path matches folder names generated per user (.NET's `IsolatedStorage`, say): every match is
+copied, and the target's `*` segments, in the same order, take the names matched.
 
 Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
 live in, `{data}` itself or anything above them. A container that could rewrite its own policy, its
@@ -90,9 +92,10 @@ The shipped `linqpad9` definition:
   `Documents\LINQPad Plugins` and `Documents\LINQPad Snippets`, so a contained copy can't plant
   code your uncontained LINQPad would run;
 - **writes** LINQPad's roaming settings (`%APPDATA%\LINQPad`) and `Documents\LINQPad Queries`;
-- gets a **copy of your licence** (`%LOCALAPPDATA%\LINQPad\license.xml`) and nothing else of that
-  folder: not your saved passwords, not your local options. Local options it changes are lost when
-  it closes;
+- gets a **copy of your licence**, the three files activation writes (`license.xml` and `CacheToken`
+  in `%LOCALAPPDATA%\LINQPad`, and LINQPad's file in `%LOCALAPPDATA%\IsolatedStorage`), and
+  nothing else of those folders: not your saved passwords, not your local options. Local options it
+  changes are lost when it closes;
 - sets `APPDATA` and NuGet's package and cache folders to container-only folders, with a
   `NuGet.Config` listing nuget.org only. NuGet finds its config through `APPDATA`, LINQPad finds
   its settings through the Windows known-folder API, so LINQPad keeps its settings while NuGet

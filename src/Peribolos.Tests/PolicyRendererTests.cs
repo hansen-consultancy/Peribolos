@@ -255,14 +255,22 @@ public class PolicyRendererTests
             Has.None.StartsWith("LOCALAPPDATA=").And.None.StartsWith("TEMP=").And.None.StartsWith("TMP="));
 
     // LINQPad reads its licence from its LocalAppData, which the container replaces with a new profile
-    // every launch: the licence is copied in, and nothing else of the real folder is reachable.
+    // every launch. It is licensed only with all three files activation writes copied in: the licence,
+    // its cache token and a file in .NET's IsolatedStorage, under folder names generated per user.
+    // Nothing else of the real folders is reachable.
     [Test]
     public void LINQPad_gets_a_copy_of_the_licence_and_not_its_real_local_folder()
     {
         var r = Render(Shipped("linqpad9"));
+        const string IsolatedStorage = @"IsolatedStorage\*\*\StrongName.rgxnfyjm5b5dnnatdapj0ktcnerr44mm\StrongName.rgxnfyjm5b5dnnatdapj0ktcnerr44mm\Files\LastWindowPosition";
         Assert.Multiple(() =>
         {
-            Assert.That(r.ProfileFiles, Is.EqualTo(new Dictionary<string, string> { [@"LINQPad\license.xml"] = LocalAppData + @"\LINQPad\license.xml" }));
+            Assert.That(r.ProfileFiles, Is.EqualTo(new Dictionary<string, string>
+            {
+                [@"LINQPad\license.xml"] = LocalAppData + @"\LINQPad\license.xml",
+                [@"LINQPad\CacheToken"] = LocalAppData + @"\LINQPad\CacheToken",
+                [IsolatedStorage] = LocalAppData + @"\" + IsolatedStorage,
+            }));
             Assert.That(Grants(r, "readonlyPaths").Concat(Grants(r, "readwritePaths")),
                 Has.None.Matches<string>(g => PolicyRenderer.IsSameOrUnder(g, LocalAppData + @"\LINQPad")));
             Assert.That(r.Policy["processContainer"]!["capabilities"], Is.Null);
@@ -274,6 +282,22 @@ public class PolicyRendererTests
     [TestCase(@".")]
     public void A_profile_file_outside_the_container_LocalAppData_is_refused(string relative) =>
         Assert.That(() => Render(App(profileFiles: $$"""{ "{{relative}}": "%USERPROFILE%\\x" }""")), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void Profile_file_wildcards_must_pair_up() =>
+        Assert.That(() => Render(App(profileFiles: """{ "Store\\x": "%LOCALAPPDATA%\\Store\\*\\x" }""")), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void A_wildcard_profile_file_lands_at_the_matched_path()
+    {
+        var host = new Dictionary<string, string[]>
+        {
+            [@"C:\L\Store"] = ["ab.cd", "ef.gh"],
+            [@"C:\L\Store\ab.cd"] = ["x"],
+        };
+        Assert.That(ProfileFileMatch.Expand(@"Store\*\*", @"C:\L\Store\*\*", (folder, _) => host.GetValueOrDefault(folder) ?? []),
+            Is.EqualTo(new[] { (@"Store\ab.cd\x", @"C:\L\Store\ab.cd\x") }));
+    }
 
     [Test]
     public void A_profile_file_may_not_copy_host_only_state() =>

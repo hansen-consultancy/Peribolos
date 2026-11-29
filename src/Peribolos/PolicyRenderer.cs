@@ -102,6 +102,8 @@ public static partial class PolicyRenderer
             if (Path.IsPathRooted(relative) || !IsSameOrUnder(target, root) || target.Length == root.Length)
                 throw new PolicyException($"{app.Name}: profile file {relative} is outside the container's LocalAppData.");
             var host = Path.GetFullPath(Expand(hostFile));
+            if (ProfileFileMatch.Wildcards(relative) != ProfileFileMatch.Wildcards(host))
+                throw new PolicyException($"{app.Name}: profile file {relative} and its host file {host} need the same number of * segments.");
             if (hostOnly.Any(h => IsSameOrUnder(host, h)))
                 throw new PolicyException($"{app.Name}: profile file {relative} copies {host}, which holds Peribolos itself or its policies.");
             profileFiles[relative] = host;
