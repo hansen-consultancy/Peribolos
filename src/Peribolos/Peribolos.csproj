@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The badge (tray mode), the launcher and the Start-menu shortcut in one WinExe. Run with no
+    arguments it is the tray; "launch", "shortcut" and "list" are one-shot commands.
+    AppDefinition.cs and PolicyRenderer.cs are the pure part; the tests check them and the shipped
+    app definitions.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Peribolos</AssemblyName>
+    <RootNamespace>Peribolos</RootNamespace>
+    <ApplicationIcon>..\..\assets\peribolos.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="apps\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

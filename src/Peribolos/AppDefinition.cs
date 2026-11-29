@@ -1,0 +1,77 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Peribolos;
+
+/// <summary>
+/// One app Peribolos can start contained: which program, under what name, in which MXC policy.
+/// Strings in <see cref="Install"/> and <see cref="Policy"/> may use <c>%VAR%</c> (the user's
+/// environment, read at launch) and two tokens: <c>{install}</c>, the first <see cref="Install"/>
+/// folder that exists, and <c>{data}</c>, this app's container-only folder. <see cref="Files"/>
+/// (paths relative to <c>{data}</c>) are rewritten before every launch, so whatever the contained
+/// app changed in them does not survive it.
+/// </summary>
+public sealed partial record AppDefinition(
+    string Id,
+    string Name,
+    string Exe,
+    string[] Install,
+    IReadOnlyDictionary<string, string> Files,
+    JsonObject Policy)
+{
+    /// <summary>The window's taskbar identity and the Start-menu shortcut's: one per app.</summary>
+    public string AppUserModelId => "Peribolos." + Id;
+
+    public string ShortcutName => Name + " (contained)";
+
+    public static AppDefinition Parse(string json, string source)
+    {
+        var root = JsonNode.Parse(json) as JsonObject ?? throw new PolicyException($"{source}: not a JSON object.");
+        string Required(string name) =>
+            root[name]?.GetValue<string>() is { Length: > 0 } v ? v : throw new PolicyException($"{source}: \"{name}\" is missing.");
+
+        var id = Required("id");
+        if (!IdPattern().IsMatch(id))
+            throw new PolicyException($"{source}: \"id\" must be lowercase letters, digits and dashes (it names folders and the taskbar identity).");
+        var exe = Required("exe");
+        if (Path.GetFileName(exe) != exe)
+            throw new PolicyException($"{source}: \"exe\" is the program's file name, not a path.");
+        var install = root["install"]?.AsArray().Select(n => n!.GetValue<string>()).ToArray() ?? [];
+        if (install.Length == 0)
+            throw new PolicyException($"{source}: \"install\" lists no folder.");
+        var files = root["files"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()) ?? [];
+        var policy = root["policy"] as JsonObject ?? throw new PolicyException($"{source}: \"policy\" is missing.");
+        return new AppDefinition(id, Required("name"), exe, install, files, policy);
+    }
+
+    /// <summary>
+    /// Every <c>*.json</c> in the folders, in order; a later folder's definition replaces an earlier
+    /// one with the same id, so a user's own folder can override a shipped definition.
+    /// </summary>
+    public static IReadOnlyList<AppDefinition> LoadAll(IEnumerable<string> folders)
+    {
+        var byId = new Dictionary<string, AppDefinition>(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in folders.Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.OrdinalIgnoreCase))
+            {
+                var app = Parse(File.ReadAllText(file), file);
+                byId[app.Id] = app;
+            }
+        return [.. byId.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>By id, display name or program file name, ignoring case.</summary>
+    public static AppDefinition? Find(IEnumerable<AppDefinition> apps, string? name) =>
+        name is null ? null : apps.FirstOrDefault(a =>
+            string.Equals(a.Id, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a.ShortcutName, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(a.Exe, name, StringComparison.OrdinalIgnoreCase));
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9-]*$")]
+    private static partial Regex IdPattern();
+}
+
+/// <summary>An app definition that can't become a safe policy; the message is for the user.</summary>
+public sealed class PolicyException(string message) : Exception(message);

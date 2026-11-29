@@ -1,0 +1,107 @@
+# Peribolos
+
+*Peribolos* (Greek): the wall around a sacred enclosure.
+
+Peribolos runs desktop apps you don't fully trust, such as LINQPad with third-party NuGet packages
+and plugins, inside a [Microsoft MXC](https://github.com/microsoft/mxc) process container, and
+marks every contained window so you can tell it apart from the normal copy.
+
+- **Launcher.** `Peribolos.exe launch linqpad9` starts the app through MXC's `wxc-exec.exe` with
+  that app's policy: which folders it may read, which it may write, what its environment is.
+- **Badge.** A tray app gives every contained window a soft green glow, adds ` [contained]` to its
+  title, swaps its icon for the app's icon with a green dot, and gives it its own taskbar button.
+  Pin that button and it relaunches the contained copy.
+- **Shortcut.** `Peribolos.exe shortcut linqpad9` adds *LINQPad 9 (contained)* to the Start menu.
+
+Whether a window is contained is read from its process token (`TokenIsAppContainer`), never from
+how it was started. An uncontained copy of the same program gets no glow, however it was launched.
+
+Windows 11, x64 and Arm64. MXC's `wxc-exec.exe` ships inside the package with Microsoft's own
+signature; the release pipeline checks the archive's pinned SHA-256 and that signature before it
+packs it.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `Peribolos.exe` | Starts the badge in the tray (once per session). |
+| `Peribolos.exe launch <app>` | Starts `<app>` contained, and the badge if it isn't running. |
+| `Peribolos.exe shortcut <app>` | Adds `<app> (contained)` to the Start menu and says where. |
+| `Peribolos.exe list` | Prints the visible windows and whether each is contained. |
+
+`<app>` is an app definition's id, name or program name.
+
+## App definitions
+
+Each app is one JSON file: its id, display name, program, the folders it may be installed in, and
+its MXC policy. Shipped definitions are in the install folder's `apps\`; put your own in
+`%LOCALAPPDATA%\Peribolos\apps\`. One with the same id replaces the shipped one.
+
+Paths are resolved for the user who runs it, at launch: `%VAR%` is read from the environment,
+`{install}` is the first install folder that exists, and `{data}` is that app's container-only
+folder, `%LOCALAPPDATA%\Peribolos\containers\<id>`. `files` lists files written under `{data}`
+before every launch, so a change the contained app made to them does not survive it.
+
+Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
+live in, `{data}` itself or anything above them. A container that could rewrite its own policy, its
+relaunch icon or the program that launches it would not be contained.
+
+### LINQPad 9
+
+The shipped `linqpad9` definition:
+
+- **reads** `C:\Program Files\LINQPad9` and `Documents\LINQPad Plugins`;
+- **writes** LINQPad's own settings (`%APPDATA%\LINQPad`, `%LOCALAPPDATA%\LINQPad`) and
+  `Documents\LINQPad Queries`;
+- sets `APPDATA`, `LOCALAPPDATA` and `NUGET_PACKAGES` to container-only folders, with a
+  `NuGet.Config` listing nuget.org only. NuGet finds its config through `APPDATA`, LINQPad finds
+  its settings through the Windows known-folder API, so LINQPad keeps its settings while NuGet
+  never sees your real `NuGet.Config` and the private feed credentials in it;
+- never gets the shared NuGet packages folder (`%USERPROFILE%\.nuget\packages`, where it could
+  plant packages your own builds then use), `C:\ProgramData\LINQPad` (the update cache your
+  uncontained LINQPad installs from) or a Dev Drive compile folder;
+- may connect out; nothing may connect in, including from the host's loopback.
+
+## What it protects, and what it doesn't
+
+Peribolos narrows what a misbehaving plugin, package or query can reach. It is not a VM.
+
+- **Grants are the boundary.** The contained app can read and write what its policy grants, and
+  nothing else of yours on disk. It still runs **as you**: data that Windows protects for your
+  account (DPAPI), and that the container can read, it can also decrypt. LINQPad's saved connection
+  passwords are in its settings folder, which the policy grants, so a contained plugin can read
+  them. Keep secrets that LINQPad doesn't need out of the folders you grant it.
+- **What the container writes, an uncontained program may later run.** Queries (including *My
+  Extensions*) and LINQPad's own caches are code or data that LINQPad loads. If you also run
+  LINQPad uncontained, the uncontained copy picks up whatever the contained one wrote there. Run
+  LINQPad only through Peribolos, or grant those folders read-only. Plugins are read-only for this
+  reason.
+- **The network is open outward.** The LINQPad policy allows outbound connections, so anything it
+  can read it can send. Nothing can connect in.
+- **The host can't connect into the container.** A server the contained app starts (a web app
+  run from a query, say) can't be reached from your browser. MXC lists this as unresolved.
+- **The glow is a convenience, not proof.** Any program on your desktop can draw a green border.
+  It tells you which windows Peribolos found to be contained; it does not stop a program from
+  pretending.
+- **The clipboard is shared** in both directions, and the contained app shows windows like any
+  other. It can't inject input into other windows (`ui.injection: false`).
+
+## Building
+
+```powershell
+dotnet build Peribolos.slnx
+dotnet test src/Peribolos.Tests/Peribolos.Tests.csproj
+```
+
+A local build has no `mxc\wxc-exec.exe`. To try `launch`, fetch it next to the build:
+
+```powershell
+./.github/scripts/fetch-mxc.ps1 -Arch x64 -OutDir src/Peribolos/bin/Debug/net11.0-windows/mxc
+```
+
+Releases: [docs/releasing.md](docs/releasing.md).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE). MXC is © Microsoft Corporation, MIT
+([third-party/MXC-LICENSE.md](third-party/MXC-LICENSE.md)).

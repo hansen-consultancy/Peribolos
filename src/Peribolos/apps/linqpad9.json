@@ -1,0 +1,46 @@
+{
+  "id": "linqpad9",
+  "name": "LINQPad 9",
+  "exe": "LINQPad9.exe",
+  "install": ["%ProgramFiles%\\LINQPad9"],
+  "files": {
+    "Roaming\\NuGet\\NuGet.Config": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" protocolVersion=\"3\" />\n  </packageSources>\n</configuration>\n"
+  },
+  "policy": {
+    "version": "1.0.0",
+    "containment": "processcontainer",
+    "process": {
+      "commandLine": "\"{install}\\LINQPad9.exe\"",
+      "cwd": "%APPDATA%\\LINQPad",
+      "timeout": 0,
+      "env": [
+        "APPDATA={data}\\Roaming",
+        "LOCALAPPDATA={data}\\Local",
+        "NUGET_PACKAGES={data}\\nuget-packages"
+      ],
+      "inheritDefaultEnv": true
+    },
+    "filesystem": {
+      "readonlyPaths": [
+        "{install}",
+        "%USERPROFILE%\\Documents\\LINQPad Plugins"
+      ],
+      "readwritePaths": [
+        "%APPDATA%\\LINQPad",
+        "%LOCALAPPDATA%\\LINQPad",
+        "%USERPROFILE%\\Documents\\LINQPad Queries",
+        "{data}\\Roaming",
+        "{data}\\Local",
+        "{data}\\nuget-packages"
+      ]
+    },
+    "network": {
+      "egress": { "default": "allow" },
+      "ingress": { "default": "deny", "hostLoopback": "deny" }
+    },
+    "ui": { "disable": false, "clipboard": "all", "injection": false },
+    "processContainer": {
+      "captureDenials": { "mode": "block", "outputPath": "{data}\\denials\\denials.json" }
+    }
+  }
+}

@@ -1,0 +1,148 @@
+// Peribolos: run desktop apps in a Microsoft MXC process container, and mark their windows.
+//
+//   Peribolos.exe                  tray mode: green glow, " [contained]" title, own taskbar button
+//   Peribolos.exe launch <app>     start an app in its MXC policy (starts tray mode too)
+//   Peribolos.exe shortcut <app>   add "<app> (contained)" to the Start menu
+//   Peribolos.exe list             print visible windows and whether each is contained
+//
+// "Contained" is read from the window's process token (TokenIsAppContainer), never from how it was
+// launched: an uncontained copy of the same program can't get the glow.
+
+using System.Diagnostics;
+using System.Text.Json;
+using Velopack;
+
+namespace Peribolos;
+
+static class Program
+{
+    const string Title = "Peribolos";
+    const string TrayMutex = @"Local\Peribolos.Badge";
+
+    /// <summary>Host-only state; the containers get subfolders of <see cref="Containers"/> only.</summary>
+    public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Peribolos");
+    static readonly string Policies = Path.Combine(Root, "policies");
+    public static readonly string Icons = Path.Combine(Root, "icons");
+    static readonly string Containers = Path.Combine(Root, "containers");
+    /// <summary>The user's own definitions; one with a shipped app's id replaces it.</summary>
+    static readonly string UserApps = Path.Combine(Root, "apps");
+
+    public static IReadOnlyList<AppDefinition> Apps { get; private set; } = [];
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        VelopackApp.Build().Run();
+        try
+        {
+            Apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps]);
+        }
+        catch (Exception e) when (e is PolicyException or JsonException or IOException)
+        {
+            MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+
+        switch (args.FirstOrDefault())
+        {
+            case "list": return List();
+            case "launch": return Launch(args.ElementAtOrDefault(1));
+            case "shortcut": return Shortcut(args.ElementAtOrDefault(1));
+            case null: break;
+            default:
+                MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app>, shortcut <app> or list.", Title);
+                return 2;
+        }
+
+        using var single = new Mutex(true, TrayMutex, out var first);
+        if (!first) return 0;
+        ApplicationConfiguration.Initialize();
+        Application.Run(new Tray());
+        return 0;
+    }
+
+    static int List()
+    {
+        Native.AttachConsole(-1);
+        foreach (var w in Native.TopLevelWindows())
+        {
+            var pid = Native.ProcessId(w);
+            Console.WriteLine($"{(Native.IsContained(pid) ? "CONTAINED" : "-        ")} {pid,6} {Native.ExeName(pid),-24} {Native.Title(w)}");
+        }
+        return 0;
+    }
+
+    /// <summary>The app, or a message box naming the ones there are.</summary>
+    static AppDefinition? Pick(string? name)
+    {
+        if (AppDefinition.Find(Apps, name) is { } app) return app;
+        var known = Apps.Count == 0 ? "none" : string.Join(", ", Apps.Select(a => a.Id));
+        MessageBox.Show($"No app \"{name}\". Known apps: {known}.\n\nAdd your own as JSON in {UserApps}.", Title);
+        return null;
+    }
+
+    static int Launch(string? name)
+    {
+        if (Pick(name) is not { } app) return 2;
+        var wxc = Path.Combine(AppContext.BaseDirectory, "mxc", "wxc-exec.exe");
+        if (!File.Exists(wxc))
+        {
+            MessageBox.Show($"Microsoft MXC's wxc-exec.exe is missing from {Path.GetDirectoryName(wxc)}. Reinstall Peribolos.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+
+        RenderedPolicy rendered;
+        try
+        {
+            rendered = PolicyRenderer.Render(app, Path.Combine(Containers, app.Id), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
+        }
+        catch (PolicyException e)
+        {
+            MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+
+        foreach (var dir in rendered.Directories) Directory.CreateDirectory(dir);
+        foreach (var (path, content) in rendered.Files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+        Directory.CreateDirectory(Policies);
+        var policyPath = Path.Combine(Policies, app.Id + ".json");
+        File.WriteAllText(policyPath, rendered.Policy.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+        if (!Mutex.TryOpenExisting(TrayMutex, out var running))
+            Process.Start(Environment.ProcessPath!);
+        running?.Dispose();
+
+        Process.Start(new ProcessStartInfo(wxc, $"\"{policyPath}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = Root,
+        });
+        return 0;
+    }
+
+    /// <summary>Folders no policy may grant: see <see cref="PolicyRenderer.Render"/>.</summary>
+    static string[] HostOnly => [AppContext.BaseDirectory, Policies, Icons];
+
+    static int Shortcut(string? name)
+    {
+        // A message box, not the console: the shell doesn't wait for a GUI program, so console output
+        // would land after its next prompt.
+        if (Pick(name) is not { } app) return 2;
+        var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), app.ShortcutName + ".lnk");
+        var icon = Badges.EnsureIcon(app);
+        Native.CreateShortcut(lnk, Environment.ProcessPath!, $"launch {app.Id}", icon, app.AppUserModelId, app.ShortcutName);
+        MessageBox.Show($"Created {lnk}\n\nOpen it from Start, then pin its taskbar button.\nTo remove it, delete that file.", Title);
+        return 0;
+    }
+
+    /// <summary>The program the app's install folder holds, for its icon; null when it isn't installed.</summary>
+    public static string? ExePath(AppDefinition app) =>
+        app.Install.Select(Environment.ExpandEnvironmentVariables)
+            .Select(dir => Path.Combine(dir, app.Exe))
+            .FirstOrDefault(File.Exists);
+}

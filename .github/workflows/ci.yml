@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      # Directory.Build.props turns warnings into errors on CI (ContinuousIntegrationBuild).
+      - name: Build
+        run: dotnet build Peribolos.slnx -c Release
+      - name: Test
+        run: dotnet test src/Peribolos.Tests/Peribolos.Tests.csproj -c Release --no-build
+      # The same self-contained publish release.yml runs, so a break shows on the PR, not on a tag.
+      # MXC's wxc-exec.exe is left out here: release.yml adds it after checking hash and signer.
+      - name: Publish as released
+        shell: bash
+        run: |
+          for rid in win-x64 win-arm64; do
+            dotnet publish src/Peribolos -c Release -r $rid --self-contained -o publish/$rid
+          done
+
+  denylist:
+    # Names that must never land here (hosts, people, customers). The list lives in a repository
+    # secret so it is not itself published; matches report the file only, never the text.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for denied names
+        env:
+          DENYLIST: ${{ secrets.DENYLIST }}
+        run: |
+          if [ -z "$DENYLIST" ]; then echo "No denylist secret available; skipped."; exit 0; fi
+          printf '%s\n' "$DENYLIST" | sed '/^[[:space:]]*$/d; /^[[:space:]]*#/d' > "$RUNNER_TEMP/deny.txt"
+          if grep -rliF -f "$RUNNER_TEMP/deny.txt" --exclude-dir=.git . ; then
+            echo "::error::Denied names found in the files listed above."
+            exit 1
+          fi
