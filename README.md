@@ -38,8 +38,10 @@ its MXC policy. Shipped definitions are in the install folder's `apps\`; put you
 `%LOCALAPPDATA%\Peribolos\apps\`. One with the same id replaces the shipped one.
 
 Paths are resolved for the user who runs it, at launch: `%VAR%` is read from the environment,
-`{install}` is the first install folder that exists, and `{data}` is that app's container-only
-folder, `%LOCALAPPDATA%\Peribolos\containers\<id>`. `files` lists files written under `{data}`
+`{install}` is the first install folder that exists, `{data}` is that app's container-only
+folder, `%LOCALAPPDATA%\Peribolos\containers\<id>`, and `{documents}` is your Documents folder
+wherever it is redirected (to OneDrive, say). A read-only grant naming an unset variable is left
+out, like a read-only folder that doesn't exist. `files` lists files written under `{data}`
 before every launch, so a change the contained app made to them does not survive it.
 
 Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
@@ -50,13 +52,16 @@ relaunch icon or the program that launches it would not be contained.
 
 The shipped `linqpad9` definition:
 
-- **reads** `C:\Program Files\LINQPad9` and `Documents\LINQPad Plugins`;
+- **reads** `C:\Program Files\LINQPad9`, `%DOTNET_ROOT%` when set (a per-user .NET), and
+  `Documents\LINQPad Plugins` and `Documents\LINQPad Snippets`, so a contained copy can't plant
+  code your uncontained LINQPad would run;
 - **writes** LINQPad's own settings (`%APPDATA%\LINQPad`, `%LOCALAPPDATA%\LINQPad`) and
   `Documents\LINQPad Queries`;
-- sets `APPDATA`, `LOCALAPPDATA` and `NUGET_PACKAGES` to container-only folders, with a
+- sets `APPDATA` and NuGet's package and cache folders to container-only folders, with a
   `NuGet.Config` listing nuget.org only. NuGet finds its config through `APPDATA`, LINQPad finds
   its settings through the Windows known-folder API, so LINQPad keeps its settings while NuGet
-  never sees your real `NuGet.Config` and the private feed credentials in it;
+  never sees your real `NuGet.Config` and the private feed credentials in it. `LOCALAPPDATA` is
+  not redirected: Windows puts the container's temp folder under the real one;
 - never gets the shared NuGet packages folder (`%USERPROFILE%\.nuget\packages`, where it could
   plant packages your own builds then use), `C:\ProgramData\LINQPad` (the update cache your
   uncontained LINQPad installs from) or a Dev Drive compile folder;

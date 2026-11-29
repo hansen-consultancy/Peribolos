@@ -7,6 +7,9 @@ public class PolicyRendererTests
     const string Profile = @"C:\Users\alice";
     const string LocalAppData = Profile + @"\AppData\Local";
     const string Data = LocalAppData + @"\Peribolos\containers\app";
+    // Redirected, as OneDrive does: Documents is not %USERPROFILE%\Documents.
+    const string Documents = Profile + @"\OneDrive\Documenten";
+    const string DotnetRoot = LocalAppData + @"\dotnetup\dotnet";
     static readonly string[] HostOnly = [@"C:\Program Files\Peribolos", LocalAppData + @"\Peribolos\policies", LocalAppData + @"\Peribolos\icons"];
 
     static readonly Dictionary<string, string> Env = new(StringComparer.OrdinalIgnoreCase)
@@ -15,16 +18,19 @@ public class PolicyRendererTests
         ["APPDATA"] = Profile + @"\AppData\Roaming",
         ["LOCALAPPDATA"] = LocalAppData,
         ["ProgramFiles"] = @"C:\Program Files",
+        ["DOTNET_ROOT"] = DotnetRoot,
     };
 
-    static string Expand(string s)
+    static string Expand(string s) => Expand(s, Env);
+
+    static string Expand(string s, IReadOnlyDictionary<string, string> env)
     {
-        foreach (var (k, v) in Env) s = s.Replace($"%{k}%", v, StringComparison.OrdinalIgnoreCase);
+        foreach (var (k, v) in env) s = s.Replace($"%{k}%", v, StringComparison.OrdinalIgnoreCase);
         return s;
     }
 
     static RenderedPolicy Render(AppDefinition app, Func<string, bool>? exists = null) =>
-        PolicyRenderer.Render(app, Data, HostOnly, Expand, exists ?? (_ => true));
+        PolicyRenderer.Render(app, Data, Documents, HostOnly, Expand, exists ?? (_ => true));
 
     static AppDefinition App(string readonlyPaths = "\"{install}\"", string readwritePaths = "\"{data}\\\\Roaming\"", string files = "{}") =>
         AppDefinition.Parse($$"""
@@ -99,6 +105,20 @@ public class PolicyRendererTests
     public void An_unresolved_variable_or_token_is_refused(string grant) =>
         Assert.That(() => Render(App(readwritePaths: grant)), Throws.TypeOf<PolicyException>());
 
+    [Test]
+    public void A_readonly_grant_naming_an_unset_variable_is_left_out() =>
+        Assert.That(Grants(Render(App(readonlyPaths: "\"{install}\", \"%NOT_SET%\\\\x\"")), "readonlyPaths"),
+            Is.EqualTo(new[] { @"C:\Program Files\App" }));
+
+    [Test]
+    public void An_unknown_token_in_a_readonly_grant_is_still_refused() =>
+        Assert.That(() => Render(App(readonlyPaths: "\"{home}\\\\x\"")), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void Documents_resolves_to_the_redirected_folder() =>
+        Assert.That(Grants(Render(App(readwritePaths: "\"{documents}\\\\App\"")), "readwritePaths"),
+            Is.EqualTo(new[] { Documents + @"\App" }));
+
     [TestCase("""{ "..\\escape.txt": "x" }""")]
     [TestCase("""{ "C:\\Windows\\x.txt": "x" }""")]
     public void A_seeded_file_outside_the_data_folder_is_refused(string files) =>
@@ -155,13 +175,14 @@ public class PolicyRendererTests
             {
                 Profile + @"\AppData\Roaming\LINQPad",
                 LocalAppData + @"\LINQPad",
-                Profile + @"\Documents\LINQPad Queries",
+                Documents + @"\LINQPad Queries",
             }));
             Assert.That(env, Is.SupersetOf(new[]
             {
                 "APPDATA=" + Data + @"\Roaming",
-                "LOCALAPPDATA=" + Data + @"\Local",
                 "NUGET_PACKAGES=" + Data + @"\nuget-packages",
+                "NUGET_HTTP_CACHE_PATH=" + Data + @"\Local\NuGet\v3-cache",
+                "NUGET_PLUGINS_CACHE_PATH=" + Data + @"\Local\NuGet\plugins-cache",
             }));
             var config = r.Files[Data + @"\Roaming\NuGet\NuGet.Config"];
             Assert.That(config, Does.Contain("<clear />").And.Contain("https://api.nuget.org/v3/index.json"));
@@ -180,17 +201,37 @@ public class PolicyRendererTests
         Assert.That(grants.Where(g => PolicyRenderer.IsSameOrUnder(g, folder) || PolicyRenderer.IsSameOrUnder(folder, g)), Is.Empty);
     }
 
-    [Test]
-    public void LINQPad_plugins_are_readonly_so_a_contained_copy_cannot_plant_one()
+    [TestCase("LINQPad Plugins")]
+    [TestCase("LINQPad Snippets")]
+    public void LINQPad_code_folders_are_readonly_so_a_contained_copy_cannot_plant_code(string folder)
     {
         var r = Render(Shipped("linqpad9"));
-        var plugins = Profile + @"\Documents\LINQPad Plugins";
+        var path = Documents + @"\" + folder;
         Assert.Multiple(() =>
         {
-            Assert.That(Grants(r, "readonlyPaths"), Does.Contain(plugins));
-            Assert.That(Grants(r, "readwritePaths"), Does.Not.Contain(plugins));
+            Assert.That(Grants(r, "readonlyPaths"), Does.Contain(path));
+            Assert.That(Grants(r, "readwritePaths"), Does.Not.Contain(path));
         });
     }
+
+    [Test]
+    public void LINQPad_reads_a_per_user_dotnet_when_DOTNET_ROOT_points_at_one() =>
+        Assert.That(Grants(Render(Shipped("linqpad9")), "readonlyPaths"), Does.Contain(DotnetRoot));
+
+    [Test]
+    public void LINQPad_renders_without_DOTNET_ROOT()
+    {
+        var env = Env.Where(e => e.Key != "DOTNET_ROOT").ToDictionary(StringComparer.OrdinalIgnoreCase);
+        var r = PolicyRenderer.Render(Shipped("linqpad9"), Data, Documents, HostOnly, s => Expand(s, env), _ => true);
+        Assert.That(Grants(r, "readonlyPaths"), Has.None.Contains("%"));
+    }
+
+    // Inside an AppContainer the temp folder is %LOCALAPPDATA%\Packages\<container>\AC\Temp, read from
+    // the environment; it exists under the real LocalAppData only, so redirecting it breaks startup.
+    [Test]
+    public void LINQPad_keeps_the_real_LOCALAPPDATA_and_TEMP() =>
+        Assert.That(Render(Shipped("linqpad9")).Policy["process"]!["env"]!.AsArray().Select(n => n!.GetValue<string>().ToUpperInvariant()),
+            Has.None.StartsWith("LOCALAPPDATA=").And.None.StartsWith("TEMP=").And.None.StartsWith("TMP="));
 
     [Test]
     public void LINQPad_cannot_reach_the_host_loopback_or_accept_connections()

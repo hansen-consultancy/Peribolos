@@ -7,8 +7,9 @@ namespace Peribolos;
 /// <summary>
 /// One app Peribolos can start contained: which program, under what name, in which MXC policy.
 /// Strings in <see cref="Install"/> and <see cref="Policy"/> may use <c>%VAR%</c> (the user's
-/// environment, read at launch) and two tokens: <c>{install}</c>, the first <see cref="Install"/>
-/// folder that exists, and <c>{data}</c>, this app's container-only folder. <see cref="Files"/>
+/// environment, read at launch) and three tokens: <c>{install}</c>, the first <see cref="Install"/>
+/// folder that exists, <c>{data}</c>, this app's container-only folder, and <c>{documents}</c>, the
+/// user's Documents folder wherever it is redirected (to OneDrive, say). <see cref="Files"/>
 /// (paths relative to <c>{data}</c>) are rewritten before every launch, so whatever the contained
 /// app changed in them does not survive it.
 /// </summary>

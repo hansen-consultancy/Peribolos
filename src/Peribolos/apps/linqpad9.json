@@ -15,20 +15,23 @@
       "timeout": 0,
       "env": [
         "APPDATA={data}\\Roaming",
-        "LOCALAPPDATA={data}\\Local",
-        "NUGET_PACKAGES={data}\\nuget-packages"
+        "NUGET_PACKAGES={data}\\nuget-packages",
+        "NUGET_HTTP_CACHE_PATH={data}\\Local\\NuGet\\v3-cache",
+        "NUGET_PLUGINS_CACHE_PATH={data}\\Local\\NuGet\\plugins-cache"
       ],
       "inheritDefaultEnv": true
     },
     "filesystem": {
       "readonlyPaths": [
         "{install}",
-        "%USERPROFILE%\\Documents\\LINQPad Plugins"
+        "%DOTNET_ROOT%",
+        "{documents}\\LINQPad Plugins",
+        "{documents}\\LINQPad Snippets"
       ],
       "readwritePaths": [
         "%APPDATA%\\LINQPad",
         "%LOCALAPPDATA%\\LINQPad",
-        "%USERPROFILE%\\Documents\\LINQPad Queries",
+        "{documents}\\LINQPad Queries",
         "{data}\\Roaming",
         "{data}\\Local",
         "{data}\\nuget-packages"
