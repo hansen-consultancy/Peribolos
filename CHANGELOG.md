@@ -7,6 +7,8 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
 ### Fixed
 
 - **LINQPad 9 starts contained.** It can read a per-user .NET (`%DOTNET_ROOT%`) and its snippets,
@@ -26,5 +28,6 @@ GitHub are its section below.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
 
-[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0
