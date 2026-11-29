@@ -116,13 +116,52 @@ static class Program
             Process.Start(Environment.ProcessPath!);
         running?.Dispose();
 
+        var started = DateTime.UtcNow;
         Process.Start(new ProcessStartInfo(wxc, $"\"{policyPath}\"")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Root,
         });
+        SeedProfile(rendered.ProfileFiles, started);
         return 0;
+    }
+
+    /// <summary>
+    /// Copies files into the container's LocalAppData. The process container gives every launch a new
+    /// profile, <c>Packages\sandbox.{guid}\AC</c>, so the copy races the app: it is made the moment the
+    /// profile appears, before a .NET app has finished starting. A missing source is skipped, and a
+    /// profile that never appears leaves the app without the files rather than failing the launch.
+    /// Two launches within the same moment could each pick the other's profile.
+    /// </summary>
+    static void SeedProfile(IReadOnlyDictionary<string, string> files, DateTime started)
+    {
+        if (files.Count == 0) return;
+        var packages = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages"));
+        var deadline = started.AddSeconds(15);
+        while (DateTime.UtcNow < deadline)
+        {
+            var profile = packages.EnumerateDirectories("sandbox.{*}")
+                .Where(d => d.CreationTimeUtc >= started.AddSeconds(-1))
+                .OrderByDescending(d => d.CreationTimeUtc)
+                .Select(d => Path.Combine(d.FullName, "AC"))
+                .FirstOrDefault(Directory.Exists);
+            if (profile is not null)
+            {
+                foreach (var (relative, source) in files.Where(f => File.Exists(f.Value)))
+                {
+                    var target = Path.Combine(profile, relative);
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        File.Copy(source, target, overwrite: true);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                }
+                return;
+            }
+            Thread.Sleep(10);
+        }
     }
 
     /// <summary>Folders no policy may grant: see <see cref="PolicyRenderer.Render"/>.</summary>

@@ -44,6 +44,12 @@ wherever it is redirected (to OneDrive, say). A read-only grant naming an unset 
 out, like a read-only folder that doesn't exist. `files` lists files written under `{data}`
 before every launch, so a change the contained app made to them does not survive it.
 
+The container's own LocalAppData is not yours: Windows gives every launch a new, empty profile
+(`%LOCALAPPDATA%\Packages\sandbox.{guid}\AC`) and removes it afterwards. Nothing an app keeps there
+survives a restart, and granting your real LocalAppData folder doesn't change where the app looks.
+`profileFiles` maps a path inside that profile to a host file Peribolos copies there the moment the
+profile appears, racing the app's startup; a missing host file is skipped.
+
 Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
 live in, `{data}` itself or anything above them. A container that could rewrite its own policy, its
 relaunch icon or the program that launches it would not be contained.
@@ -55,8 +61,10 @@ The shipped `linqpad9` definition:
 - **reads** `C:\Program Files\LINQPad9`, `%DOTNET_ROOT%` when set (a per-user .NET), and
   `Documents\LINQPad Plugins` and `Documents\LINQPad Snippets`, so a contained copy can't plant
   code your uncontained LINQPad would run;
-- **writes** LINQPad's own settings (`%APPDATA%\LINQPad`, `%LOCALAPPDATA%\LINQPad`) and
-  `Documents\LINQPad Queries`;
+- **writes** LINQPad's roaming settings (`%APPDATA%\LINQPad`) and `Documents\LINQPad Queries`;
+- gets a **copy of your licence** (`%LOCALAPPDATA%\LINQPad\license.xml`) and nothing else of that
+  folder: not your saved passwords, not your local options. Local options it changes are lost when
+  it closes;
 - sets `APPDATA` and NuGet's package and cache folders to container-only folders, with a
   `NuGet.Config` listing nuget.org only. NuGet finds its config through `APPDATA`, LINQPad finds
   its settings through the Windows known-folder API, so LINQPad keeps its settings while NuGet
@@ -65,8 +73,6 @@ The shipped `linqpad9` definition:
 - never gets the shared NuGet packages folder (`%USERPROFILE%\.nuget\packages`, where it could
   plant packages your own builds then use), `C:\ProgramData\LINQPad` (the update cache your
   uncontained LINQPad installs from) or a Dev Drive compile folder;
-- may read the machine's hardware identity (the `smbios` capability), which LINQPad's licence
-  check needs; this identifies the machine but reaches no files;
 - may connect out; nothing may connect in, including from the host's loopback.
 
 ## What it protects, and what it doesn't

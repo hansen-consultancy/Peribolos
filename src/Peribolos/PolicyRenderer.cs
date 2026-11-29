@@ -6,11 +6,13 @@ namespace Peribolos;
 /// <summary>An app's MXC policy, resolved for this user, plus what must exist before it runs.</summary>
 /// <param name="Directories">Every read-write grant, created so the app can use it on its first run.</param>
 /// <param name="Files">Full path to content, written before every launch.</param>
+/// <param name="ProfileFiles">Path relative to the container's LocalAppData to the host file copied there.</param>
 public sealed record RenderedPolicy(
     JsonObject Policy,
     string InstallFolder,
     IReadOnlyList<string> Directories,
-    IReadOnlyDictionary<string, string> Files);
+    IReadOnlyDictionary<string, string> Files,
+    IReadOnlyDictionary<string, string> ProfileFiles);
 
 /// <summary>
 /// Turns an <see cref="AppDefinition"/> into the policy wxc-exec runs. Pure: the environment and the
@@ -91,7 +93,21 @@ public static partial class PolicyRenderer
             files[full] = content;
         }
 
-        return new RenderedPolicy(policy, install, directories, files);
+        var profileFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (relative, hostFile) in app.ProfileFiles)
+        {
+            // Resolved against a stand-in root: the real profile folder exists only once the container does.
+            var root = Path.GetFullPath(@"C:\profile");
+            var target = Path.GetFullPath(Path.Combine(root, relative));
+            if (Path.IsPathRooted(relative) || !IsSameOrUnder(target, root) || target.Length == root.Length)
+                throw new PolicyException($"{app.Name}: profile file {relative} is outside the container's LocalAppData.");
+            var host = Path.GetFullPath(Expand(hostFile));
+            if (hostOnly.Any(h => IsSameOrUnder(host, h)))
+                throw new PolicyException($"{app.Name}: profile file {relative} copies {host}, which holds Peribolos itself or its policies.");
+            profileFiles[relative] = host;
+        }
+
+        return new RenderedPolicy(policy, install, directories, files, profileFiles);
     }
 
     static JsonNode? ExpandAll(JsonNode? node, Func<string, string> expand) => node switch
