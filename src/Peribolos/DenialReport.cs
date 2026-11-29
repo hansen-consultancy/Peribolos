@@ -16,7 +16,10 @@ public static class DenialReport
     {
         /// <summary>Not covered by any grant: the candidates for a new one.</summary>
         Ungranted,
-        /// <summary>Inside a read-write grant, refused all the same: the grant didn't take, so widening it won't help.</summary>
+        /// <summary>
+        /// Inside a read-write grant, refused all the same. Seen for the granted folder itself (its attributes,
+        /// say) while its files stay writable; widening the grant won't help.
+        /// </summary>
         Granted,
         /// <summary>A write inside a read-only grant: refused on purpose.</summary>
         ReadOnlyGrant,

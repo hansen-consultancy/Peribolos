@@ -176,7 +176,7 @@ static class Cli
             Console.WriteLine(group.Key switch
             {
                 DenialReport.Kind.Ungranted => "Not granted (a grant here may be what the app needs):",
-                DenialReport.Kind.Granted => "Refused inside a read-write grant (the grant didn't take; widening it won't help):",
+                DenialReport.Kind.Granted => "Refused inside a read-write grant (often the granted folder itself, not its files; widening it won't help):",
                 DenialReport.Kind.ReadOnlyGrant => "Writes refused inside a read-only grant (on purpose, unless the app must write there):",
                 DenialReport.Kind.Noise => "Probes most apps make (PATH, drive roots, folders above a grant, desktop.ini):",
                 _ => "Not files (registry, capabilities, UI); no filesystem grant changes these:",
