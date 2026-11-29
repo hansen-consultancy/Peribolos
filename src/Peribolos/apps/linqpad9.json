@@ -6,6 +6,9 @@
   "files": {
     "Roaming\\NuGet\\NuGet.Config": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" protocolVersion=\"3\" />\n  </packageSources>\n</configuration>\n"
   },
+  "profileFiles": {
+    "LINQPad\\license.xml": "%LOCALAPPDATA%\\LINQPad\\license.xml"
+  },
   "policy": {
     "version": "1.0.0",
     "containment": "processcontainer",
@@ -30,7 +33,6 @@
       ],
       "readwritePaths": [
         "%APPDATA%\\LINQPad",
-        "%LOCALAPPDATA%\\LINQPad",
         "{documents}\\LINQPad Queries",
         "{data}\\Roaming",
         "{data}\\Local",
@@ -43,7 +45,6 @@
     },
     "ui": { "disable": false, "clipboard": "all", "injection": false },
     "processContainer": {
-      "capabilities": ["smbios"],
       "captureDenials": { "mode": "block", "outputPath": "{data}\\denials\\denials.json" }
     }
   }

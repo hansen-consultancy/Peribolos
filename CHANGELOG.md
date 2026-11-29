@@ -7,6 +7,20 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+### Added
+
+- **`profileFiles`** in app definitions: host files copied into the container's own LocalAppData,
+  which is a new, empty profile every launch.
+
+### Fixed
+
+- **LINQPad 9 uses your licence**: it gets a copy of `license.xml` at launch.
+
+### Changed
+
+- **LINQPad 9 no longer reaches your real `%LOCALAPPDATA%\LINQPad`** (saved passwords included),
+  nor the machine's hardware identity: neither helped it.
+
 ## [0.1.1] - 2026-11-29
 
 ### Fixed

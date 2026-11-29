@@ -32,11 +32,11 @@ public class PolicyRendererTests
     static RenderedPolicy Render(AppDefinition app, Func<string, bool>? exists = null) =>
         PolicyRenderer.Render(app, Data, Documents, HostOnly, Expand, exists ?? (_ => true));
 
-    static AppDefinition App(string readonlyPaths = "\"{install}\"", string readwritePaths = "\"{data}\\\\Roaming\"", string files = "{}") =>
+    static AppDefinition App(string readonlyPaths = "\"{install}\"", string readwritePaths = "\"{data}\\\\Roaming\"", string files = "{}", string profileFiles = "{}") =>
         AppDefinition.Parse($$"""
             {
               "id": "app", "name": "App", "exe": "app.exe", "install": ["%ProgramFiles%\\App"],
-              "files": {{files}},
+              "files": {{files}}, "profileFiles": {{profileFiles}},
               "policy": {
                 "containment": "processcontainer",
                 "process": { "commandLine": "\"{install}\\app.exe\"", "env": ["APPDATA={data}\\Roaming"] },
@@ -174,7 +174,6 @@ public class PolicyRendererTests
             Assert.That(Grants(r, "readwritePaths"), Is.SupersetOf(new[]
             {
                 Profile + @"\AppData\Roaming\LINQPad",
-                LocalAppData + @"\LINQPad",
                 Documents + @"\LINQPad Queries",
             }));
             Assert.That(env, Is.SupersetOf(new[]
@@ -233,11 +232,31 @@ public class PolicyRendererTests
         Assert.That(Render(Shipped("linqpad9")).Policy["process"]!["env"]!.AsArray().Select(n => n!.GetValue<string>().ToUpperInvariant()),
             Has.None.StartsWith("LOCALAPPDATA=").And.None.StartsWith("TEMP=").And.None.StartsWith("TMP="));
 
-    // LINQPad's licence check reads the machine's identity from SMBIOS; without it the licence is not used.
+    // LINQPad reads its licence from its LocalAppData, which the container replaces with a new profile
+    // every launch: the licence is copied in, and nothing else of the real folder is reachable.
     [Test]
-    public void LINQPad_may_read_the_machine_identity_only() =>
-        Assert.That(Render(Shipped("linqpad9")).Policy["processContainer"]!["capabilities"]!.AsArray().Select(n => n!.GetValue<string>()),
-            Is.EqualTo(new[] { "smbios" }));
+    public void LINQPad_gets_a_copy_of_the_licence_and_not_its_real_local_folder()
+    {
+        var r = Render(Shipped("linqpad9"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(r.ProfileFiles, Is.EqualTo(new Dictionary<string, string> { [@"LINQPad\license.xml"] = LocalAppData + @"\LINQPad\license.xml" }));
+            Assert.That(Grants(r, "readonlyPaths").Concat(Grants(r, "readwritePaths")),
+                Has.None.Matches<string>(g => PolicyRenderer.IsSameOrUnder(g, LocalAppData + @"\LINQPad")));
+            Assert.That(r.Policy["processContainer"]!["capabilities"], Is.Null);
+        });
+    }
+
+    [TestCase(@"..\\escape.txt")]
+    [TestCase(@"C:\\x.txt")]
+    [TestCase(@".")]
+    public void A_profile_file_outside_the_container_LocalAppData_is_refused(string relative) =>
+        Assert.That(() => Render(App(profileFiles: $$"""{ "{{relative}}": "%USERPROFILE%\\x" }""")), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void A_profile_file_may_not_copy_host_only_state() =>
+        Assert.That(() => Render(App(profileFiles: """{ "x.json": "%LOCALAPPDATA%\\Peribolos\\policies\\app.json" }""")),
+            Throws.TypeOf<PolicyException>());
 
     [Test]
     public void LINQPad_cannot_reach_the_host_loopback_or_accept_connections()

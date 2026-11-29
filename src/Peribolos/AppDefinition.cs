@@ -11,7 +11,9 @@ namespace Peribolos;
 /// folder that exists, <c>{data}</c>, this app's container-only folder, and <c>{documents}</c>, the
 /// user's Documents folder wherever it is redirected (to OneDrive, say). <see cref="Files"/>
 /// (paths relative to <c>{data}</c>) are rewritten before every launch, so whatever the contained
-/// app changed in them does not survive it.
+/// app changed in them does not survive it. <see cref="ProfileFiles"/> maps a path inside the
+/// container's own LocalAppData to a host file copied there at launch: that folder is a fresh
+/// sandbox profile every time, so it is the only way to hand the app a file it reads from it.
 /// </summary>
 public sealed partial record AppDefinition(
     string Id,
@@ -19,6 +21,7 @@ public sealed partial record AppDefinition(
     string Exe,
     string[] Install,
     IReadOnlyDictionary<string, string> Files,
+    IReadOnlyDictionary<string, string> ProfileFiles,
     JsonObject Policy)
 {
     /// <summary>The window's taskbar identity and the Start-menu shortcut's: one per app.</summary>
@@ -41,10 +44,14 @@ public sealed partial record AppDefinition(
         var install = root["install"]?.AsArray().Select(n => n!.GetValue<string>()).ToArray() ?? [];
         if (install.Length == 0)
             throw new PolicyException($"{source}: \"install\" lists no folder.");
-        var files = root["files"]?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()) ?? [];
+        var files = Strings(root["files"]);
+        var profileFiles = Strings(root["profileFiles"]);
         var policy = root["policy"] as JsonObject ?? throw new PolicyException($"{source}: \"policy\" is missing.");
-        return new AppDefinition(id, Required("name"), exe, install, files, policy);
+        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy);
     }
+
+    static Dictionary<string, string> Strings(JsonNode? node) =>
+        node?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()) ?? [];
 
     /// <summary>
     /// Every <c>*.json</c> in the folders, in order; a later folder's definition replaces an earlier
