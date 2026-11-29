@@ -30,22 +30,20 @@ static class Program
 
     public static IReadOnlyList<AppDefinition> Apps { get; private set; } = [];
 
+    /// <summary>Definition files skipped because they aren't valid, one message each.</summary>
+    public static IReadOnlyList<string> Problems { get; private set; } = [];
+
     [STAThread]
     static int Main(string[] args)
     {
         VelopackApp.Build().Run();
         var console = args.FirstOrDefault() is { } command && (command == "list" || Cli.Commands.Contains(command));
         if (console) Native.AttachConsole(-1);
-        try
-        {
-            Apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps]);
-        }
-        catch (Exception e) when (e is PolicyException or JsonException or IOException)
-        {
-            if (console) Console.Error.WriteLine(e.Message);
-            else MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return 1;
-        }
+        var problems = new List<string>();
+        Apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps], problems);
+        Problems = problems;
+        if (console)
+            foreach (var p in Problems) Console.Error.WriteLine("Skipped: " + p);
         if (console && args[0] != "list") return Cli.Run(args);
 
         switch (args.FirstOrDefault())
@@ -81,7 +79,8 @@ static class Program
     {
         if (AppDefinition.Find(Apps, name) is { } app) return app;
         var known = Apps.Count == 0 ? "none" : string.Join(", ", Apps.Select(a => a.Id));
-        MessageBox.Show($"No app \"{name}\". Known apps: {known}.\n\nAdd your own as JSON in {UserApps}.", Title);
+        var skipped = Problems.Count == 0 ? "" : "\n\nSkipped, not valid:\n" + string.Join("\n", Problems);
+        MessageBox.Show($"No app \"{name}\". Known apps: {known}.\n\nAdd your own as JSON in {UserApps}.{skipped}", Title);
         return null;
     }
 

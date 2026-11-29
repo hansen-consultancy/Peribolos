@@ -7,15 +7,20 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
 ### Added
 
 - **Commands for writing and troubleshooting definitions**: `apps`, `render`, `check`, `new` and
   `denials`, in plain text or JSON, for you or a coding agent.
 - **`profileFiles`** in app definitions: host files copied into the container's own LocalAppData,
   which is a new, empty profile every launch.
+- **Notepad++** definition: edits your Documents, offline.
 
 ### Fixed
 
+- **An invalid definition no longer stops Peribolos**: it is skipped, and named when you launch or
+  run a command.
 - **LINQPad 9 uses your licence**: it gets a copy of `license.xml` at launch.
 
 ### Changed
@@ -44,6 +49,7 @@ GitHub are its section below.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
 
-[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0

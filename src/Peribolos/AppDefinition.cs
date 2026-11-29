@@ -104,16 +104,25 @@ public sealed partial record AppDefinition(
 
     /// <summary>
     /// Every <c>*.json</c> in the folders, in order; a later folder's definition replaces an earlier
-    /// one with the same id, so a user's own folder can override a shipped definition.
+    /// one with the same id, so a user's own folder can override a shipped definition. Given
+    /// <paramref name="problems"/>, a file that isn't a valid definition is skipped and its message
+    /// added there, so one bad file can't take every other app with it; without, it throws.
     /// </summary>
-    public static IReadOnlyList<AppDefinition> LoadAll(IEnumerable<string> folders)
+    public static IReadOnlyList<AppDefinition> LoadAll(IEnumerable<string> folders, ICollection<string>? problems = null)
     {
         var byId = new Dictionary<string, AppDefinition>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in folders.Where(Directory.Exists))
             foreach (var file in Directory.EnumerateFiles(folder, "*.json").Order(StringComparer.OrdinalIgnoreCase))
             {
-                var app = Parse(File.ReadAllText(file), file);
-                byId[app.Id] = app;
+                try
+                {
+                    var app = Parse(File.ReadAllText(file), file);
+                    byId[app.Id] = app;
+                }
+                catch (Exception e) when (problems is not null && e is PolicyException or JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
+                {
+                    problems.Add(e is PolicyException ? e.Message : $"{file}: {e.Message}");
+                }
             }
         return [.. byId.Values.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)];
     }

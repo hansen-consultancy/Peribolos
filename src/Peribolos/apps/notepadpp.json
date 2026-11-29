@@ -1,0 +1,33 @@
+{
+  "id": "notepadpp",
+  "name": "Notepad++",
+  "exe": "notepad++.exe",
+  "install": ["%ProgramFiles%\\Notepad++"],
+  "policy": {
+    "version": "1.0.0",
+    "containment": "processcontainer",
+    "process": {
+      "commandLine": "\"{install}\\notepad++.exe\"",
+      "cwd": "{documents}",
+      "timeout": 0,
+      "inheritDefaultEnv": true
+    },
+    "filesystem": {
+      "readonlyPaths": [
+        "{install}"
+      ],
+      "readwritePaths": [
+        "%APPDATA%\\Notepad++",
+        "{documents}"
+      ]
+    },
+    "network": {
+      "egress": { "default": "deny" },
+      "ingress": { "default": "deny", "hostLoopback": "deny" }
+    },
+    "ui": { "disable": false, "clipboard": "all", "injection": false },
+    "processContainer": {
+      "captureDenials": { "mode": "block", "outputPath": "{data}\\denials\\denials.json" }
+    }
+  }
+}

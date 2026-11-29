@@ -54,12 +54,11 @@ static class Cli
 
     static int Apps(bool json)
     {
-        var shipped = Path.Combine(AppContext.BaseDirectory, "apps");
         var rows = Program.Apps.Select(a => new
         {
             a.Id,
             a.Name,
-            Origin = PolicyRenderer.IsSameOrUnder(a.Source, shipped) ? "shipped" : "user",
+            Origin = IsShipped(a) ? "shipped" : "user",
             a.Source,
         }).ToArray();
         if (json) Console.WriteLine(JsonSerializer.Serialize(rows, Indented));
@@ -70,6 +69,9 @@ static class Cli
         }
         return 0;
     }
+
+    /// <summary>A shipped definition is replaced on update; changes belong in the user's own folder.</summary>
+    static bool IsShipped(AppDefinition app) => PolicyRenderer.IsSameOrUnder(app.Source, Path.Combine(AppContext.BaseDirectory, "apps"));
 
     static AppDefinition? Find(string? name)
     {
@@ -159,7 +161,7 @@ static class Cli
         catch (PolicyException) { }
         var pathFolders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Select(Environment.ExpandEnvironmentVariables);
         var entries = DenialReport.Build(DenialReport.Parse(File.ReadAllText(log.FullName)), readOnly, readWrite, pathFolders);
-        var shown = all ? entries : [.. entries.Where(e => e.Kind is DenialReport.Kind.Ungranted or DenialReport.Kind.ReadOnlyGrant)];
+        var shown = all ? entries : [.. entries.Where(e => e.Kind is DenialReport.Kind.Ungranted or DenialReport.Kind.Granted or DenialReport.Kind.ReadOnlyGrant)];
 
         if (json)
         {
@@ -174,6 +176,7 @@ static class Cli
             Console.WriteLine(group.Key switch
             {
                 DenialReport.Kind.Ungranted => "Not granted (a grant here may be what the app needs):",
+                DenialReport.Kind.Granted => "Refused inside a read-write grant (often the granted folder itself, not its files; widening it won't help):",
                 DenialReport.Kind.ReadOnlyGrant => "Writes refused inside a read-only grant (on purpose, unless the app must write there):",
                 DenialReport.Kind.Noise => "Probes most apps make (PATH, drive roots, folders above a grant, desktop.ini):",
                 _ => "Not files (registry, capabilities, UI); no filesystem grant changes these:",
@@ -183,7 +186,9 @@ static class Cli
         }
         var hidden = entries.Count - shown.Count;
         if (hidden > 0) Console.WriteLine($"\n{hidden} more groups of noise and non-file denials; add --all to see them.");
-        Console.WriteLine($"\nGrants go in {app.Source}: readonlyPaths to read, readwritePaths to write.");
+        Console.WriteLine(IsShipped(app)
+            ? $"\nTo change grants, copy {app.Source} to {Path.Combine(Program.UserApps, app.Id + ".json")} and edit that copy: readonlyPaths to read, readwritePaths to write."
+            : $"\nGrants go in {app.Source}: readonlyPaths to read, readwritePaths to write.");
         return 0;
     }
 

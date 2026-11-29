@@ -103,6 +103,18 @@ The shipped `linqpad9` definition:
   uncontained LINQPad installs from) or a Dev Drive compile folder;
 - may connect out; nothing may connect in, including from the host's loopback.
 
+### Notepad++
+
+The shipped `notepadpp` definition **reads** `C:\Program Files\Notepad++` (its plugins included, so
+none can be added from inside), **writes** its settings (`%APPDATA%\Notepad++`) and your Documents,
+and has **no network**. Files outside Documents can't be opened, not even by dragging them in. The
+Plugins Admin and the updater can't change the install folder: update Notepad++ uncontained.
+
+### Apps that don't run contained yet
+
+**Electron apps** (Beeper, for one) exit during startup inside the process container, before they
+write a log, whatever the policy grants. No definition ships for them until that is understood.
+
 ## What it protects, and what it doesn't
 
 Peribolos narrows what a misbehaving plugin, package or query can reach. It is not a VM.
@@ -134,11 +146,18 @@ dotnet build Peribolos.slnx
 dotnet test src/Peribolos.Tests/Peribolos.Tests.csproj
 ```
 
-A local build has no `mxc\wxc-exec.exe`. To try `launch`, fetch it next to the build:
+To try a change without a release, `scripts/dev.ps1` builds this checkout into
+`publish\dev-<arch>`, fetches MXC's `wxc-exec.exe` next to it (hash and signer checked) and passes
+the rest of its arguments to Peribolos:
 
 ```powershell
-./.github/scripts/fetch-mxc.ps1 -Arch x64 -OutDir src/Peribolos/bin/Debug/net11.0-windows/mxc
+./scripts/dev.ps1 launch notepadpp
+./scripts/dev.ps1 denials notepadpp
 ```
+
+It shares `%LOCALAPPDATA%\Peribolos` with an installed copy, so a definition you put in
+`%LOCALAPPDATA%\Peribolos\apps\` is what both launch. Run it from your own terminal: a shell inside
+a packaged app sees redirected AppData, and the script refuses to run there.
 
 Releases: [docs/releasing.md](docs/releasing.md).
 
