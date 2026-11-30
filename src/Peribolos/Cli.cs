@@ -125,6 +125,13 @@ static class Cli
         }
         name ??= FileVersionInfo.GetVersionInfo(exe).ProductName is { Length: > 0 } product ? product : Path.GetFileNameWithoutExtension(exe);
         var definition = AppDefinition.Scaffold(id, name, exe);
+        // Parsed before writing: a product name can hold characters a definition's name may not.
+        try { AppDefinition.Parse(definition, id + ".json"); }
+        catch (PolicyException e)
+        {
+            Console.Error.WriteLine(e.Message + " Choose one with --name.");
+            return 1;
+        }
         var target = Path.Combine(Program.UserApps, id + ".json");
         if (File.Exists(target))
         {

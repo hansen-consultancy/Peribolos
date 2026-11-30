@@ -173,8 +173,13 @@ static class Program
         return 0;
     }
 
+    /// <summary>
+    /// Deletes earlier launches' policy files, but only while no container runs: which file a running
+    /// wxc-exec was given isn't known here. The cutoff spares a concurrent launch's fresh file.
+    /// </summary>
     static void PruneOldPolicies()
     {
+        if (Updater.ContainersRunning()) return;
         var cutoff = DateTime.UtcNow.AddHours(-1);
         foreach (var file in new DirectoryInfo(Policies).EnumerateFiles("*.json"))
         {
