@@ -29,9 +29,13 @@ sealed class Tray : ApplicationContext
         updater.Downloaded += OfferUpdate;
         Shortcuts.Sync(Program.Apps);
         proc = OnEvent;
-        // FOREGROUND; MINIMIZESTART/END; OBJECT CREATE..NAMECHANGE (show, hide, reorder, location, name).
-        foreach (var (min, max) in new[] { (0x0003u, 0x0003u), (0x0016u, 0x0017u), (0x8001u, 0x800Cu) })
-            hooks.Add(Native.SetWinEventHook(min, max, 0, proc, 0, 0, 0));
+        // FOREGROUND; MINIMIZESTART/END; DESTROY/SHOW/HIDE/REORDER; LOCATIONCHANGE/NAMECHANGE.
+        // WINEVENT_SKIPOWNPROCESS (0x0002) keeps our own Glow moves/shows from re-triggering Refresh.
+        foreach (var (min, max) in new[] { (0x0003u, 0x0003u), (0x0016u, 0x0017u), (0x8001u, 0x8004u), (0x800Bu, 0x800Cu) })
+        {
+            var hook = Native.SetWinEventHook(min, max, 0, proc, 0, 0, 0x0002);
+            if (hook != 0) hooks.Add(hook);
+        }
         sweep.Tick += (_, _) => Refresh();
         sweep.Start();
         Refresh();
@@ -57,6 +61,7 @@ sealed class Tray : ApplicationContext
     {
         if (idObject != 0 || idChild != 0) return;
         if (ev == 0x800C) { if (branded.Contains(hwnd)) Brand(hwnd, titleOnly: true); return; } // NAMECHANGE: re-add the marker
+        if (ev == 0x800B && glows.Count == 0) return; // LOCATIONCHANGE: nothing to follow
         Refresh();
     }
 
@@ -116,7 +121,10 @@ sealed class Tray : ApplicationContext
             if (t.EndsWith(Marker)) Native.SetTitle(w, t[..^Marker.Length]);
         }
         foreach (var g in glows.Values) g.Dispose();
+        sweep.Dispose();
         icon.Visible = false;
+        icon.ContextMenuStrip?.Dispose();
+        icon.Dispose();
         updater.ApplyAfterExit(restart);
         updater.Dispose();
         base.ExitThreadCore();

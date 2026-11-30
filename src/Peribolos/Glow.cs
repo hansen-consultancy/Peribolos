@@ -67,6 +67,7 @@ sealed class Glow : Form
     {
         if (!Native.IsWindowVisible(target) || Native.IsIconic(target) || Native.IsCloaked(target)) { Native.ShowWindow(Handle, 0); return; }
         var r = Native.Bounds(target);
+        if (r.Width <= 2 || r.Height <= 2) { Native.ShowWindow(Handle, 0); return; }
         var outer = Rectangle.FromLTRB(r.Left - Fade, r.Top - Fade, r.Right + Fade, r.Bottom + Fade);
         if (drawn != outer.Size) Draw(outer.Size);
         var above = Native.GetWindow(target, 3); // GW_HWNDPREV

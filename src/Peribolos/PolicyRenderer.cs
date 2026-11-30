@@ -41,40 +41,54 @@ public static partial class PolicyRenderer
         Func<string, bool> directoryExists,
         IReadOnlyList<string>? open = null)
     {
-        open ??= [];
+        open = [.. (open ?? []).Select(Path.GetFullPath)];
         var install = app.Install.Select(expandEnvironment).FirstOrDefault(directoryExists)
             ?? throw new PolicyException($"{app.Name} isn't installed: none of {string.Join(", ", app.Install.Select(expandEnvironment))} exists.");
 
-        string? TryExpand(string value)
+        (string Value, string? MissingVar) ExpandCore(string value)
         {
             var s = expandEnvironment(value.Replace("{install}", install).Replace("{data}", dataFolder).Replace("{documents}", documents));
             if (LeftoverToken().Match(s) is { Success: true } t)
                 throw new PolicyException($"{app.Name}: the policy uses {t.Value}; only {{install}}, {{data}} and {{documents}} exist.");
-            return LeftoverVariable().IsMatch(s) ? null : s;
+            return LeftoverVariable().Match(s) is { Success: true } v ? (s, v.Value) : (s, null);
         }
 
-        string Expand(string value) =>
-            TryExpand(value) ?? throw new PolicyException($"{app.Name}: the policy uses {LeftoverVariable().Match(expandEnvironment(value)).Value}, which isn't set.");
+        string? TryExpand(string value) => ExpandCore(value) is { MissingVar: null, Value: var s } ? s : null;
+
+        string Expand(string value) => ExpandCore(value) switch
+        {
+            { MissingVar: null, Value: var s } => s,
+            { MissingVar: var v } => throw new PolicyException($"{app.Name}: the policy uses {v}, which isn't set."),
+        };
 
         // A read-only grant naming an unset variable is left out, like a missing folder: %DOTNET_ROOT%
         // matters only on machines where it is set. Everything else must resolve.
         var source = (JsonObject)app.Policy.DeepClone();
-        if (source["filesystem"]?["readonlyPaths"] is JsonArray optional)
-            source["filesystem"]!["readonlyPaths"] = new JsonArray([.. optional
-                .Select(n => TryExpand(n!.GetValue<string>()))
+        if (source["filesystem"] is JsonObject sourceFs && sourceFs["readonlyPaths"] is { } rawReadOnly)
+        {
+            if (rawReadOnly is not JsonArray optional)
+                throw new PolicyException($"{app.Name}: filesystem.readonlyPaths must be a JSON array.");
+            sourceFs["readonlyPaths"] = new JsonArray([.. optional
+                .Select(n => n?.GetValueKind() == System.Text.Json.JsonValueKind.String
+                    ? TryExpand(n.GetValue<string>())
+                    : throw new PolicyException($"{app.Name}: filesystem.readonlyPaths entries must be strings."))
                 .OfType<string>()
                 .Select(p => JsonValue.Create(p))]);
+        }
         var policy = (JsonObject)ExpandAll(source, Expand)!;
         var filesystem = policy["filesystem"] as JsonObject;
-        var readOnly = Paths(filesystem, "readonlyPaths");
-        var readWrite = Paths(filesystem, "readwritePaths");
+        var readOnly = Paths(app.Name, filesystem, "readonlyPaths");
+        var readWrite = Paths(app.Name, filesystem, "readwritePaths");
+
+        bool TouchesHostOnly(string grant) =>
+            hostOnly.Any(h => Overlaps(grant, h) && !(IsStrictlyUnder(dataFolder, h) && IsStrictlyUnder(grant, dataFolder)));
 
         foreach (var grant in readOnly.Concat(readWrite))
         {
-            if (hostOnly.Any(h => Overlaps(grant, h)))
-                throw new PolicyException($"{app.Name}: the policy grants {grant}, which holds Peribolos itself or its policies.");
             if (IsSameOrUnder(dataFolder, grant))
                 throw new PolicyException($"{app.Name}: the policy grants {grant}; grant subfolders of {{data}} instead.");
+            if (TouchesHostOnly(grant))
+                throw new PolicyException($"{app.Name}: the policy grants {grant}, which holds Peribolos itself or its policies.");
         }
 
         foreach (var file in open)
@@ -102,30 +116,38 @@ public static partial class PolicyRenderer
 
         var directories = new List<string>(readWrite);
         if (policy["processContainer"]?["captureDenials"]?["outputPath"]?.GetValue<string>() is { } denials)
-            directories.Add(Path.GetDirectoryName(denials)!);
+        {
+            var denialsFull = Path.GetFullPath(denials);
+            var denialsDir = Path.GetDirectoryName(denialsFull)
+                ?? throw new PolicyException($"{app.Name}: captureDenials.outputPath ({denials}) must be inside a folder.");
+            if (TouchesHostOnly(denialsDir))
+                throw new PolicyException($"{app.Name}: captureDenials.outputPath ({denials}) targets Peribolos itself or its policies.");
+            directories.Add(denialsDir);
+        }
 
         var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (relative, content) in app.Files)
         {
             var full = Path.GetFullPath(Path.Combine(dataFolder, relative));
-            if (Path.IsPathRooted(relative) || !IsSameOrUnder(full, dataFolder) || full.Length == Path.GetFullPath(dataFolder).Length)
+            if (Path.IsPathRooted(relative) || !IsStrictlyUnder(full, dataFolder))
                 throw new PolicyException($"{app.Name}: file {relative} is outside {{data}}.");
             files[full] = content;
         }
 
         var profileFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (relative, hostFile) in app.ProfileFiles)
+        foreach (var (rawRelative, hostFile) in app.ProfileFiles)
         {
+            var relative = rawRelative.Replace('/', '\\');
             // Resolved against a stand-in root: the real profile folder exists only once the container does.
             var root = Path.GetFullPath(@"C:\profile");
             var target = Path.GetFullPath(Path.Combine(root, relative));
-            if (Path.IsPathRooted(relative) || !IsSameOrUnder(target, root) || target.Length == root.Length)
-                throw new PolicyException($"{app.Name}: profile file {relative} is outside the container's LocalAppData.");
+            if (Path.IsPathRooted(relative) || !IsStrictlyUnder(target, root))
+                throw new PolicyException($"{app.Name}: profile file {rawRelative} is outside the container's LocalAppData.");
             var host = Path.GetFullPath(Expand(hostFile));
             if (ProfileFileMatch.Wildcards(relative) != ProfileFileMatch.Wildcards(host))
-                throw new PolicyException($"{app.Name}: profile file {relative} and its host file {host} need the same number of * segments.");
+                throw new PolicyException($"{app.Name}: profile file {rawRelative} and its host file {host} need the same number of * segments.");
             if (hostOnly.Any(h => IsSameOrUnder(host, h)))
-                throw new PolicyException($"{app.Name}: profile file {relative} copies {host}, which holds Peribolos itself or its policies.");
+                throw new PolicyException($"{app.Name}: profile file {rawRelative} copies {host}, which holds Peribolos itself or its policies.");
             profileFiles[relative] = host;
         }
 
@@ -148,18 +170,29 @@ public static partial class PolicyRenderer
         return copy;
     }
 
-    static string[] Paths(JsonObject? filesystem, string name) =>
-        filesystem?[name]?.AsArray().Select(n => Path.GetFullPath(n!.GetValue<string>())).ToArray() ?? [];
+    static string[] Paths(string appName, JsonObject? filesystem, string name)
+    {
+        if (filesystem?[name] is not { } node) return [];
+        if (node is not JsonArray arr)
+            throw new PolicyException($"{appName}: filesystem.{name} must be a JSON array.");
+        return [.. arr.Select(n => n?.GetValueKind() == System.Text.Json.JsonValueKind.String
+            ? Path.GetFullPath(n.GetValue<string>())
+            : throw new PolicyException($"{appName}: filesystem.{name} entries must be strings."))];
+    }
 
     static bool Overlaps(string a, string b) => IsSameOrUnder(a, b) || IsSameOrUnder(b, a);
+
+    static bool IsStrictlyUnder(string path, string folder) =>
+        IsSameOrUnder(path, folder) && !IsSameOrUnder(folder, path);
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folder"/> or inside it.</summary>
     public static bool IsSameOrUnder(string path, string folder)
     {
         var p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var f = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var prefix = f.EndsWith(Path.DirectorySeparatorChar) ? f : f + Path.DirectorySeparatorChar;
         return p.Equals(f, StringComparison.OrdinalIgnoreCase)
-            || p.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            || p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
     [GeneratedRegex(@"%[A-Za-z_][A-Za-z0-9_()]*%")]

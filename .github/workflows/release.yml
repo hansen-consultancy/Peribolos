@@ -63,8 +63,10 @@ jobs:
       # after its archive matches the pinned SHA-256 and the program is signed by Microsoft.
       - name: Publish
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          $v = '${{ steps.meta.outputs.version }}'
+          $v = $env:RELEASE_VERSION
           foreach ($pair in @(@('win-x64', 'x64'), @('win-arm64', 'arm64'))) {
             $rid, $arch = $pair
             dotnet publish src/Peribolos -c Release -r $rid --self-contained -p:Version=$v -o publish/$rid
@@ -80,15 +82,17 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Signing metadata
-        shell: bash
+        shell: pwsh
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
         run: |
-          cat > "$RUNNER_TEMP/signing.json" <<JSON
-          {
-            "Endpoint": "${{ vars.AZURE_SIGNING_ENDPOINT }}",
-            "CodeSigningAccountName": "${{ vars.AZURE_SIGNING_ACCOUNT }}",
-            "CertificateProfileName": "${{ vars.AZURE_SIGNING_PROFILE }}"
-          }
-          JSON
+          [ordered]@{
+            Endpoint = $env:AZURE_SIGNING_ENDPOINT
+            CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT
+            CertificateProfileName = $env:AZURE_SIGNING_PROFILE
+          } | ConvertTo-Json | Set-Content "$env:RUNNER_TEMP/signing.json" -Encoding utf8NoBOM
 
       - name: Install vpk
         run: dotnet tool install --global vpk --version 1.2.161
@@ -103,13 +107,15 @@ jobs:
 
       - name: Pack
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           # Not "Peribolos": Velopack installs to %LOCALAPPDATA%\{packId} and deletes that whole folder
           # on uninstall, and %LOCALAPPDATA%\Peribolos holds each app's container-only data.
           for rid in win-x64 win-arm64; do
             channel=""; [ "$rid" = "win-arm64" ] && channel="--channel win-arm64"
             vpk pack --packId PeribolosApp --packTitle Peribolos --packAuthors "Peribolos contributors" \
-              --packVersion "${{ steps.meta.outputs.version }}" --packDir publish/$rid --mainExe Peribolos.exe \
+              --packVersion "$RELEASE_VERSION" --packDir publish/$rid --mainExe Peribolos.exe \
               --runtime $rid $channel \
               --icon assets/peribolos.ico --releaseNotes "$RUNNER_TEMP/notes.md" --outputDir Releases \
               --azureTrustedSignFile "$RUNNER_TEMP/signing.json"
@@ -121,8 +127,10 @@ jobs:
       # Microsoft's signature.
       - name: Verify signatures
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          $fulls = @(Get-ChildItem Releases -Filter "*-${{ steps.meta.outputs.version }}*-full.nupkg")
+          $fulls = @(Get-ChildItem Releases -Filter "*-$($env:RELEASE_VERSION)*-full.nupkg")
           $ours = @(); $mxc = @()
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/full" | Out-Null
           foreach ($full in $fulls) {
@@ -148,9 +156,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          RELEASE_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
         run: |
-          v="${{ steps.meta.outputs.version }}"
-          pre=""; [ "${{ steps.meta.outputs.prerelease }}" = "true" ] && pre="--prerelease"
+          v="$RELEASE_VERSION"
+          pre=""; [ "$RELEASE_PRERELEASE" = "true" ] && pre="--prerelease"
           # Only this version's files: the downloaded previous package is already on its own release.
           mapfile -d '' files < <(find Releases -maxdepth 1 -type f \( -name "*$v*" -o -name "*-Setup.exe" -o -name "*-Portable.zip" -o -name "releases.*.json" -o -name "RELEASES*" -o -name "assets.*.json" \) -print0)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Peribolos $v" --notes-file "$RUNNER_TEMP/notes.md" $pre "${files[@]}"

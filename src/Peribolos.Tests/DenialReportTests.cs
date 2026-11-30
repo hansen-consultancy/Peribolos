@@ -69,4 +69,34 @@ public class DenialReportTests
     public void Candidates_come_first() =>
         Assert.That(DenialReport.Build([new("smbios", "capability", "unknown"), File(@"D:\"), File(@"C:\ProgramData\App\a.txt")],
             ReadOnly, ReadWrite, PathFolders).First().Kind, Is.EqualTo(DenialReport.Kind.Ungranted));
+
+    [Test]
+    public void A_read_denial_inside_a_readonly_grant_is_already_granted()
+    {
+        var e = Single(File(@"C:\Program Files\App", "read"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(e.Kind, Is.EqualTo(DenialReport.Kind.Granted));
+            Assert.That(e.Folder, Is.EqualTo(@"C:\Program Files\App"));
+        });
+    }
+
+    [Test]
+    public void Nested_grants_use_the_most_specific_grant()
+    {
+        var ro = new[] { @"C:\App", @"C:\Work\Plugins" };
+        var rw = new[] { @"C:\App\Data", @"C:\Work" };
+        var entries = DenialReport.Build(
+            [File(@"C:\App\Data\a.txt", "write"), File(@"C:\Work\Plugins\p.dll", "write")],
+            ro, rw, PathFolders);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries.Single(e => e.Folder == @"C:\App\Data").Kind, Is.EqualTo(DenialReport.Kind.Granted));
+            Assert.That(entries.Single(e => e.Folder == @"C:\Work\Plugins").Kind, Is.EqualTo(DenialReport.Kind.ReadOnlyGrant));
+        });
+    }
+
+    [Test]
+    public void Parse_refuses_a_log_missing_the_denials_array() =>
+        Assert.That(() => DenialReport.Parse("{}"), Throws.TypeOf<PolicyException>());
 }

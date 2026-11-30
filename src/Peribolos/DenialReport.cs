@@ -35,10 +35,14 @@ public static class DenialReport
     public static Denial[] Parse(string json)
     {
         using var doc = JsonDocument.Parse(json);
-        return [.. doc.RootElement.GetProperty("denials").EnumerateArray().Select(d => new Denial(
-            d.GetProperty("resource").GetString() ?? "",
-            d.TryGetProperty("resourceType", out var t) ? t.GetString() ?? "" : "",
-            d.TryGetProperty("accessType", out var a) ? a.GetString() ?? "" : ""))];
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("denials", out var denials)
+            || denials.ValueKind != JsonValueKind.Array)
+            throw new PolicyException("Denial log is missing a \"denials\" array.");
+        return [.. denials.EnumerateArray().Select(d => new Denial(
+            d.TryGetProperty("resource", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() ?? "" : "",
+            d.TryGetProperty("resourceType", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? "" : "",
+            d.TryGetProperty("accessType", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : ""))];
     }
 
     /// <summary>Grouped by folder, the candidates for a grant first.</summary>
@@ -49,22 +53,39 @@ public static class DenialReport
         IEnumerable<string> pathFolders)
     {
         var path = pathFolders.Where(p => p.Length > 0).Select(Normal).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var grants = readOnly.Concat(readWrite).ToArray();
+        var grants = readOnly.Select(g => (Path: g, Writable: false))
+            .Concat(readWrite.Select(g => (Path: g, Writable: true)))
+            .OrderByDescending(g => Path.TrimEndingDirectorySeparator(Path.GetFullPath(g.Path)).Length)
+            .ThenByDescending(g => g.Writable)
+            .ToArray();
 
         (Kind, string) Classify(Denial d)
         {
             if (d.ResourceType != "file") return (Kind.NotAFile, d.ResourceType + ": " + d.Resource);
             var resource = Normal(d.Resource);
-            var folder = LooksLikeFile(resource) ? Path.GetDirectoryName(resource) ?? resource : resource;
+            if (resource.Length == 0) return (Kind.NotAFile, "file: ");
+            string folder;
+            try
+            {
+                _ = Path.GetFullPath(resource);
+                folder = LooksLikeFile(resource) ? Path.GetDirectoryName(resource) ?? resource : resource;
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return (Kind.NotAFile, "file: " + d.Resource);
+            }
             if (path.Contains(resource) || path.Contains(folder)
                 || (Path.GetPathRoot(resource) is { } root && Normal(root).Equals(resource, StringComparison.OrdinalIgnoreCase))
                 || Path.GetFileName(resource).Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
-                || grants.Any(g => PolicyRenderer.IsSameOrUnder(g, resource) && !PolicyRenderer.IsSameOrUnder(resource, g)))
+                || grants.Any(g => PolicyRenderer.IsSameOrUnder(g.Path, resource) && !PolicyRenderer.IsSameOrUnder(resource, g.Path)))
                 return (Kind.Noise, folder);
-            if (readOnly.FirstOrDefault(g => PolicyRenderer.IsSameOrUnder(resource, g)) is { } ro && d.AccessType != "read")
-                return (Kind.ReadOnlyGrant, ro);
-            if (readWrite.FirstOrDefault(g => PolicyRenderer.IsSameOrUnder(resource, g)) is { } rw)
-                return (Kind.Granted, rw);
+            foreach (var grant in grants)
+            {
+                if (!PolicyRenderer.IsSameOrUnder(resource, grant.Path)) continue;
+                return grant.Writable || d.AccessType == "read"
+                    ? (Kind.Granted, grant.Path)
+                    : (Kind.ReadOnlyGrant, grant.Path);
+            }
             return (Kind.Ungranted, folder);
         }
 

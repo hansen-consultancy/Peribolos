@@ -33,24 +33,36 @@ public sealed partial record AppDefinition(
     {
         var root = JsonNode.Parse(json) as JsonObject ?? throw new PolicyException($"{source}: not a JSON object.");
         string Required(string name) =>
-            root[name]?.GetValue<string>() is { Length: > 0 } v ? v : throw new PolicyException($"{source}: \"{name}\" is missing.");
+            root[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0
+                ? s
+                : throw new PolicyException($"{source}: \"{name}\" is missing.");
 
         var id = Required("id");
         if (!IdPattern().IsMatch(id))
             throw new PolicyException($"{source}: \"id\" must be lowercase letters, digits and dashes (it names folders and the taskbar identity).");
+        var displayName = Required("name");
+        if (displayName is "." or ".." || displayName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new PolicyException($"{source}: \"name\" cannot contain characters that aren't allowed in a shortcut filename.");
         var exe = Required("exe");
-        if (Path.GetFileName(exe) != exe)
+        if (Path.GetFileName(exe) != exe || exe is "." or ".." || exe.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             throw new PolicyException($"{source}: \"exe\" is the program's file name, not a path.");
-        var install = root["install"]?.AsArray().Select(n => n!.GetValue<string>()).ToArray() ?? [];
-        if (install.Length == 0)
+        if (root["install"] is not JsonArray installArray || installArray.Count == 0)
             throw new PolicyException($"{source}: \"install\" lists no folder.");
-        var files = Strings(root["files"]);
-        var profileFiles = Strings(root["profileFiles"]);
+        var install = installArray.Select(n =>
+            n is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0
+                ? s
+                : throw new PolicyException($"{source}: \"install\" entries must be non-empty strings.")).ToArray();
+        var files = Strings(root["files"], source, "files");
+        var profileFiles = Strings(root["profileFiles"], source, "profileFiles");
         var policy = root["policy"] as JsonObject ?? throw new PolicyException($"{source}: \"policy\" is missing.");
-        var openFiles = root["openFiles"]?.GetValue<string>() ?? "read";
+        var openFiles = root["openFiles"] is null
+            ? "read"
+            : root["openFiles"] is JsonValue ov && ov.TryGetValue<string>(out var os)
+                ? os
+                : throw new PolicyException($"{source}: \"openFiles\" is \"read\" or \"readwrite\".");
         if (openFiles is not ("read" or "readwrite"))
             throw new PolicyException($"{source}: \"openFiles\" is \"read\" or \"readwrite\".");
-        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy)
+        return new AppDefinition(id, displayName, exe, install, files, profileFiles, policy)
         {
             Source = source,
             OpenFilesWritable = openFiles == "readwrite",
@@ -109,8 +121,20 @@ public sealed partial record AppDefinition(
         return definition.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    static Dictionary<string, string> Strings(JsonNode? node) =>
-        node?.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()) ?? [];
+    static Dictionary<string, string> Strings(JsonNode? node, string source, string field)
+    {
+        if (node is null) return [];
+        if (node is not JsonObject obj)
+            throw new PolicyException($"{source}: \"{field}\" must be a JSON object.");
+        var result = new Dictionary<string, string>();
+        foreach (var (key, value) in obj)
+        {
+            if (value is not JsonValue v || !v.TryGetValue<string>(out var s))
+                throw new PolicyException($"{source}: \"{field}.{key}\" must be a string.");
+            result[key] = s;
+        }
+        return result;
+    }
 
     /// <summary>
     /// Every <c>*.json</c> in the folders, in order; a later folder's definition replaces an earlier

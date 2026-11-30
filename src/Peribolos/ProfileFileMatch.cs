@@ -12,21 +12,38 @@ public static class ProfileFileMatch
     public static IEnumerable<(string Relative, string Source)> Expand(
         string relative, string source, Func<string, string, IEnumerable<string>> list)
     {
-        var sourceParts = source.Split('\\');
-        IEnumerable<(string Path, string[] Names)> found = [(sourceParts[0], [])];
-        foreach (var part in sourceParts.Skip(1))
-            found = IsWildcard(part)
-                ? found.SelectMany(f => list(f.Path, part).Select(n => (f.Path + "\\" + n, (string[])[.. f.Names, n])))
-                : found.Select(f => (f.Path + "\\" + part, f.Names));
+        var normSource = source.Replace('/', '\\');
+        var normRelative = relative.Replace('/', '\\');
+        var root = Path.GetPathRoot(normSource);
+        string[] rest;
+        IEnumerable<(string Path, string[] Names)> found;
+        if (!string.IsNullOrEmpty(root))
+        {
+            found = [(root, [])];
+            rest = normSource[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        }
+        else
+        {
+            var parts = normSource.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) yield break;
+            found = [(parts[0], [])];
+            rest = parts[1..];
+        }
 
+        foreach (var part in rest)
+            found = IsWildcard(part)
+                ? found.SelectMany(f => list(f.Path, part).Select(n => (Path.Combine(f.Path, n), (string[])[.. f.Names, n])))
+                : found.Select(f => (Path.Combine(f.Path, part), f.Names));
+
+        var relativeParts = normRelative.Split('\\');
         foreach (var (path, names) in found)
         {
             var i = 0;
-            yield return (string.Join('\\', relative.Split('\\').Select(t => IsWildcard(t) ? names[i++] : t)), path);
+            yield return (string.Join('\\', relativeParts.Select(t => IsWildcard(t) ? names[i++] : t)), path);
         }
     }
 
-    public static int Wildcards(string path) => path.Split('\\').Count(IsWildcard);
+    public static int Wildcards(string path) => path.Replace('/', '\\').Split('\\').Count(IsWildcard);
 
     static bool IsWildcard(string segment) => segment.Contains('*');
 }

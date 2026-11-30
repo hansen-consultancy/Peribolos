@@ -34,8 +34,12 @@ public static class Shortcuts
     /// <summary>Recreates every remembered shortcut, pointing at this install: after it is installed or updated.</summary>
     public static void Restore(IEnumerable<AppDefinition> apps)
     {
-        foreach (var app in apps.Where(a => Remembered().Contains(a.Id, StringComparer.OrdinalIgnoreCase)))
-            try { Create(app); }
+        var remembered = Remembered().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in apps.Where(a => remembered.Contains(a.Id)))
+            try
+            {
+                Native.CreateShortcut(Lnk(app), Environment.ProcessPath!, $"launch {app.Id}", Badges.EnsureIcon(app), app.AppUserModelId, app.ShortcutName);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) { }
     }
 
@@ -51,7 +55,13 @@ public static class Shortcuts
     public static void Sync(IEnumerable<AppDefinition> apps)
     {
         var lnks = apps.ToDictionary(a => a.Id, Lnk, StringComparer.OrdinalIgnoreCase);
-        Save(Reconcile(Remembered(), lnks.Keys, id => File.Exists(lnks[id])));
+        var before = Remembered();
+        var after = Reconcile(before, lnks.Keys, id => File.Exists(lnks[id]))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (!after.SequenceEqual(before, StringComparer.OrdinalIgnoreCase))
+            Save(after);
     }
 
     /// <summary>

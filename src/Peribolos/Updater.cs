@@ -55,15 +55,30 @@ sealed class Updater : IDisposable
     }
 
     /// <summary>A container started from this install is running; applying now would stop it.</summary>
-    public static bool ContainersRunning() =>
-        Process.GetProcessesByName("wxc-exec").Any(p =>
+    public static bool ContainersRunning()
+    {
+        var running = false;
+        foreach (var p in Process.GetProcessesByName("wxc-exec"))
         {
             using (p)
             {
-                try { return PolicyRenderer.IsSameOrUnder(p.MainModule?.FileName ?? "", AppContext.BaseDirectory); }
-                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return true; }
+                if (running) continue;
+                try
+                {
+                    var exe = Native.ExePath(p.Id);
+                    if (exe is not null)
+                        running = PolicyRenderer.IsSameOrUnder(exe, AppContext.BaseDirectory);
+                    else if (!p.HasExited)
+                        running = true;
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    running = true;
+                }
             }
-        });
+        }
+        return running;
+    }
 
     /// <summary>Applies the downloaded release once this process has exited, unless a container runs.</summary>
     public void ApplyAfterExit(bool restart)
