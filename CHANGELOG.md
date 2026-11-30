@@ -7,6 +7,8 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-30
+
 ### Added
 
 - **Peribolos updates itself.** The tray downloads a new release in the background and installs it
@@ -63,7 +65,8 @@ GitHub are its section below.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
 
-[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hansen-consultancy/Peribolos/releases/tag/v0.1.0
