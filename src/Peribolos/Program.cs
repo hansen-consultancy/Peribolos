@@ -94,6 +94,13 @@ static class Program
             MessageBox.Show($"{missing} isn't a file.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
+        // Wider than HostOnly: an app handed a definition in UserApps, or another app's container
+        // file, could widen its own grants on the next launch.
+        if (open.FirstOrDefault(f => PolicyRenderer.IsSameOrUnder(f, Root) || PolicyRenderer.IsSameOrUnder(f, AppContext.BaseDirectory)) is { } own)
+        {
+            MessageBox.Show($"{app.Name} can't open {own}: it belongs to Peribolos.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
         var wxc = Path.Combine(AppContext.BaseDirectory, "mxc", "wxc-exec.exe");
         if (!File.Exists(wxc))
         {
