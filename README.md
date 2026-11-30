@@ -89,9 +89,11 @@ copied, and the target's `*` segments, in the same order, take the names matched
 default) or `"readwrite"`. Each file, not its folder, is granted to that launch only and appended
 to the app's command line.
 
-Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
-live in, `{data}` itself or anything above them. A container that could rewrite its own policy, its
-relaunch icon or the program that launches it would not be contained.
+Peribolos refuses a policy that grants its own install folder, anything in its state folder
+(`%LOCALAPPDATA%\Peribolos` — definitions, policies, icons, other apps' containers, or `{data}`
+itself) outside subfolders of that app's own `{data}`, or any folder above them. A container that
+could rewrite its own policy, its relaunch icon or the program that launches it would not be
+contained.
 
 ### LINQPad 9
 
@@ -121,7 +123,9 @@ The shipped `notepadpp` definition **reads** `C:\Program Files\Notepad++` (its p
 none can be added from inside), **writes** its settings (`%APPDATA%\Notepad++`) and your Documents,
 and has **no network**. A file outside Documents opens only when named at launch
 (`launch notepadpp <file>`), which also lets it save that file; dragging one in doesn't work. The
-Plugins Admin and the updater can't change the install folder: update Notepad++ uncontained.
+Plugins Admin and the updater can't change the install folder: update Notepad++ uncontained. Because
+all of Documents is writable, subfolders where uncontained tools load code (such as PowerShell
+profiles or LINQPad plugins) are writable from Notepad++ too.
 
 ### Apps that don't run contained yet
 

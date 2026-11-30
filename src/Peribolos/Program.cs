@@ -40,9 +40,9 @@ static class Program
         // running from the install folder, the containers' wxc-exec among them.
         VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
-            .OnAfterInstallFastCallback(_ => Shortcuts.Restore(LoadApps()))
-            .OnAfterUpdateFastCallback(_ => Shortcuts.Restore(LoadApps()))
-            .OnBeforeUninstallFastCallback(_ => Shortcuts.RemoveFiles(LoadApps()))
+            .OnAfterInstallFastCallback(_ => Shortcuts.Restore(LoadApps(new List<string>())))
+            .OnAfterUpdateFastCallback(_ => Shortcuts.Restore(LoadApps(new List<string>())))
+            .OnBeforeUninstallFastCallback(_ => Shortcuts.RemoveFiles(LoadApps(new List<string>())))
             .Run();
         var console = args.FirstOrDefault() is { } command && (command == "list" || Cli.Commands.Contains(command));
         if (console) Native.AttachConsole(-1);
@@ -129,51 +129,101 @@ static class Program
             return 1;
         }
 
-        foreach (var dir in rendered.Directories) Directory.CreateDirectory(dir);
-        foreach (var (path, content) in rendered.Files)
+        string policyPath;
+        try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, content);
+            foreach (var dir in rendered.Directories) Directory.CreateDirectory(dir);
+            foreach (var (path, content) in rendered.Files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, content);
+            }
+            Directory.CreateDirectory(Policies);
+            PruneOldPolicies();
+            policyPath = Path.Combine(Policies, $"{app.Id}-{Guid.NewGuid():N}.json");
+            File.WriteAllText(policyPath, rendered.Policy.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
-        Directory.CreateDirectory(Policies);
-        var policyPath = Path.Combine(Policies, app.Id + ".json");
-        File.WriteAllText(policyPath, rendered.Policy.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't prepare launch files: {e.Message}", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
 
         if (!Mutex.TryOpenExisting(TrayMutex, out var running))
             Process.Start(Environment.ProcessPath!);
         running?.Dispose();
 
+        var existingSandboxes = rendered.ProfileFiles.Count > 0 ? ExistingSandboxes() : null;
         var started = DateTime.UtcNow;
-        Process.Start(new ProcessStartInfo(wxc, $"\"{policyPath}\"")
+        try
         {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WorkingDirectory = Root,
-        });
-        SeedProfile(rendered.ProfileFiles, started);
+            Process.Start(new ProcessStartInfo(wxc, $"\"{policyPath}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = Root,
+            });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show($"Couldn't start {wxc}: {e.Message}", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        SeedProfile(rendered.ProfileFiles, started, existingSandboxes);
         return 0;
+    }
+
+    /// <summary>
+    /// Deletes earlier launches' policy files, but only while no container runs: which file a running
+    /// wxc-exec was given isn't known here. The cutoff spares a concurrent launch's fresh file.
+    /// </summary>
+    static void PruneOldPolicies()
+    {
+        if (Updater.ContainersRunning()) return;
+        var cutoff = DateTime.UtcNow.AddHours(-1);
+        foreach (var file in new DirectoryInfo(Policies).EnumerateFiles("*.json"))
+        {
+            if (file.LastWriteTimeUtc >= cutoff) continue;
+            try { file.Delete(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    static HashSet<string> ExistingSandboxes()
+    {
+        var packages = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages"));
+        if (!packages.Exists) return [];
+        try { return new HashSet<string>(packages.EnumerateDirectories("sandbox.{*}").Select(d => d.Name), StringComparer.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>
     /// Copies files into the container's LocalAppData. The process container gives every launch a new
     /// profile, <c>Packages\sandbox.{guid}\AC</c>, so the copy races the app: it is made the moment the
-    /// profile appears, before a .NET app has finished starting. A missing source is skipped, and a
-    /// profile that never appears leaves the app without the files rather than failing the launch. A
-    /// source with <c>*</c> segments copies every match: see <see cref="ProfileFileMatch"/>.
-    /// Two launches within the same moment could each pick the other's profile.
+    /// profile appears, before a .NET app has finished starting. Existing sandboxes snapshotted before
+    /// launch are skipped so a launch never seeds an earlier container's profile. A missing source is
+    /// skipped, and a profile that never appears leaves the app without the files rather than failing
+    /// the launch. A source with <c>*</c> segments copies every match: see <see cref="ProfileFileMatch"/>.
     /// </summary>
-    static void SeedProfile(IReadOnlyDictionary<string, string> files, DateTime started)
+    static void SeedProfile(IReadOnlyDictionary<string, string> files, DateTime started, HashSet<string>? existingSandboxes)
     {
         if (files.Count == 0) return;
         var packages = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages"));
+        if (!packages.Exists) return;
+        existingSandboxes ??= [];
         var deadline = started.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
-            var profile = packages.EnumerateDirectories("sandbox.{*}")
-                .Where(d => d.CreationTimeUtc >= started.AddSeconds(-1))
-                .OrderByDescending(d => d.CreationTimeUtc)
-                .Select(d => Path.Combine(d.FullName, "AC"))
-                .FirstOrDefault(Directory.Exists);
+            string? profile = null;
+            try
+            {
+                profile = packages.EnumerateDirectories("sandbox.{*}")
+                    .Where(d => !existingSandboxes.Contains(d.Name) && d.CreationTimeUtc >= started.AddSeconds(-1))
+                    .OrderByDescending(d => d.CreationTimeUtc)
+                    .Select(d => Path.Combine(d.FullName, "AC"))
+                    .FirstOrDefault(Directory.Exists);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             if (profile is not null)
             {
                 foreach (var (relative, source) in files
@@ -207,8 +257,8 @@ static class Program
     /// <summary>The app's container-only folder, <c>{data}</c>.</summary>
     public static string DataFolder(AppDefinition app) => Path.Combine(Containers, app.Id);
 
-    /// <summary>Folders no policy may grant: see <see cref="PolicyRenderer.Render"/>.</summary>
-    static string[] HostOnly => [AppContext.BaseDirectory, Policies, Icons];
+    /// <summary>Folders no policy may grant (except subfolders of its own <c>{data}</c>): see <see cref="PolicyRenderer.Render"/>.</summary>
+    static string[] HostOnly => [AppContext.BaseDirectory, Root];
 
     static int Shortcut(string? name, bool remove)
     {

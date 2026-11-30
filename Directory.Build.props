@@ -4,7 +4,7 @@
     <Copyright>Copyright (c) 2026 Steve Hansen</Copyright>
     <RepositoryUrl>https://github.com/hansen-consultancy/Peribolos</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <VersionPrefix>0.1.2</VersionPrefix>
+    <VersionPrefix>0.1.3</VersionPrefix>
     <!-- Local builds only: the release workflow sets Version from the tag. "dev" keeps a local
          build from claiming a released version, and needs no bump after a release. -->
     <VersionSuffix>dev</VersionSuffix>

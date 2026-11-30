@@ -10,7 +10,7 @@ public class PolicyRendererTests
     // Redirected, as OneDrive does: Documents is not %USERPROFILE%\Documents.
     const string Documents = Profile + @"\OneDrive\Documenten";
     const string DotnetRoot = LocalAppData + @"\dotnetup\dotnet";
-    static readonly string[] HostOnly = [@"C:\Program Files\Peribolos", LocalAppData + @"\Peribolos\policies", LocalAppData + @"\Peribolos\icons"];
+    static readonly string[] HostOnly = [@"C:\Program Files\Peribolos", LocalAppData + @"\Peribolos"];
 
     static readonly Dictionary<string, string> Env = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -87,14 +87,42 @@ public class PolicyRendererTests
         });
     }
 
+    [TestCase("\"C:\\\\\"", TestName = "an entire drive root containing Peribolos")]
     [TestCase("\"C:\\\\Program Files\\\\Peribolos\"", TestName = "Peribolos's install folder")]
     [TestCase("\"C:\\\\Program Files\"", TestName = "a folder above Peribolos's install folder")]
     [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\\\\policies\\\\app.json\"", TestName = "a policy file")]
+    [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\\\\apps\"", TestName = "user app definitions")]
+    [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\\\\containers\\\\other\\\\Roaming\"", TestName = "another app's container folder")]
+    [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\\\\shortcuts.txt\"", TestName = "the remembered shortcuts file")]
     [TestCase("\"%LOCALAPPDATA%\\\\Peribolos\"", TestName = "Peribolos's whole state folder")]
     [TestCase("\"%LOCALAPPDATA%\"", TestName = "all of LocalAppData")]
     [TestCase("\"{data}\"", TestName = "the data folder itself, not a subfolder")]
     public void A_grant_reaching_host_only_state_is_refused(string grant) =>
         Assert.That(() => Render(App(readwritePaths: grant)), Throws.TypeOf<PolicyException>());
+
+    [Test]
+    public void IsSameOrUnder_handles_drive_roots() =>
+        Assert.Multiple(() =>
+        {
+            Assert.That(PolicyRenderer.IsSameOrUnder(@"D:\DevDrive\compile", @"D:\"), Is.True);
+            Assert.That(PolicyRenderer.IsSameOrUnder(@"C:\Program Files\Peribolos", @"C:\"), Is.True);
+            Assert.That(PolicyRenderer.IsSameOrUnder(@"D:\x", @"C:\"), Is.False);
+        });
+
+    [Test]
+    public void CaptureDenials_outputPath_in_host_only_state_is_refused()
+    {
+        var app = App() with
+        {
+            Policy = JsonNode.Parse("""
+                {
+                  "filesystem": { "readonlyPaths": ["{install}"] },
+                  "processContainer": { "captureDenials": { "mode": "block", "outputPath": "%LOCALAPPDATA%\\Peribolos\\policies\\denials.json" } }
+                }
+                """)!.AsObject(),
+        };
+        Assert.That(() => Render(app), Throws.TypeOf<PolicyException>());
+    }
 
     [Test]
     public void A_readonly_grant_reaching_host_only_state_is_refused_too() =>
@@ -121,8 +149,9 @@ public class PolicyRendererTests
 
     [TestCase("""{ "..\\escape.txt": "x" }""")]
     [TestCase("""{ "C:\\Windows\\x.txt": "x" }""")]
+    [TestCase("""{ ".": "x" }""")]
     public void A_seeded_file_outside_the_data_folder_is_refused(string files) =>
-        Assert.That(() => Render(App(files: files)), Throws.TypeOf<PolicyException>());
+        Assert.That(() => PolicyRenderer.Render(App(files: files), Data + "\\", Documents, HostOnly, Expand, _ => true), Throws.TypeOf<PolicyException>());
 
     [Test]
     public void Seeded_files_land_under_the_data_folder() =>
@@ -134,6 +163,19 @@ public class PolicyRendererTests
     public void An_id_that_is_not_a_plain_name_is_refused(string id) =>
         Assert.That(() => AppDefinition.Parse($$"""{ "id": "{{id}}", "name": "x", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""", "test"),
             Throws.TypeOf<PolicyException>());
+
+    [TestCase(@"..\\evil")]
+    [TestCase("App: Pro")]
+    [TestCase("..")]
+    public void A_display_name_not_safe_for_a_shortcut_is_refused(string name) =>
+        Assert.That(() => AppDefinition.Parse($$"""{ "id": "app", "name": "{{name}}", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""", "test"),
+            Throws.TypeOf<PolicyException>());
+
+    [TestCase("""{ "id": "app", "name": "App", "exe": "x.exe", "install": [null], "policy": {} }""")]
+    [TestCase("""{ "id": "app", "name": "App", "exe": "x.exe", "install": ["C:\\x"], "files": { "a": null }, "policy": {} }""")]
+    [TestCase("""{ "id": "app", "name": "App", "exe": "x.exe", "install": ["C:\\x"], "profileFiles": "bad", "policy": {} }""")]
+    public void Malformed_definition_entries_throw_PolicyException(string json) =>
+        Assert.That(() => AppDefinition.Parse(json, "test"), Throws.TypeOf<PolicyException>());
 
     [Test]
     public void A_later_folder_replaces_a_definition_with_the_same_id()
@@ -162,13 +204,14 @@ public class PolicyRendererTests
             File.WriteAllText(Path.Combine(root, "good.json"), """{ "id": "good", "name": "Good", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""");
             File.WriteAllText(Path.Combine(root, "broken.json"), "{ not json");
             File.WriteAllText(Path.Combine(root, "bad.json"), """{ "id": "Bad Id", "name": "x", "exe": "x.exe", "install": ["C:\\x"], "policy": {} }""");
+            File.WriteAllText(Path.Combine(root, "null-install.json"), """{ "id": "nulls", "name": "Nulls", "exe": "x.exe", "install": [null], "policy": {} }""");
             var problems = new List<string>();
             var apps = AppDefinition.LoadAll([root], problems);
             Assert.Multiple(() =>
             {
                 Assert.That(apps.Select(a => a.Id), Is.EqualTo(new[] { "good" }));
-                Assert.That(problems, Has.Count.EqualTo(2));
-                Assert.That(problems, Has.Some.Contains("broken.json").And.Some.Contains("bad.json"));
+                Assert.That(problems, Has.Count.EqualTo(3));
+                Assert.That(problems, Has.Some.Contains("broken.json").And.Some.Contains("bad.json").And.Some.Contains("null-install.json"));
                 Assert.That(() => AppDefinition.LoadAll([root]), Throws.Exception, "without a problems list it still throws");
             });
         }
@@ -297,6 +340,30 @@ public class PolicyRendererTests
         };
         Assert.That(ProfileFileMatch.Expand(@"Store\*\*", @"C:\L\Store\*\*", (folder, _) => host.GetValueOrDefault(folder) ?? []),
             Is.EqualTo(new[] { (@"Store\ab.cd\x", @"C:\L\Store\ab.cd\x") }));
+    }
+
+    [Test]
+    public void Profile_file_wildcards_handle_forward_slashes_drive_roots_and_unc_paths()
+    {
+        var foldersQueried = new List<string>();
+        IEnumerable<string> List(string folder, string _)
+        {
+            foldersQueried.Add(folder);
+            return folder switch
+            {
+                @"C:\" => ["top"],
+                @"\\server\share" => ["sub"],
+                _ => [],
+            };
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(ProfileFileMatch.Expand("Store/*/file.txt", @"C:\*\file.txt", List).ToArray(),
+                Is.EqualTo(new[] { (@"Store\top\file.txt", @"C:\top\file.txt") }));
+            Assert.That(foldersQueried, Does.Contain(@"C:\"));
+            Assert.That(ProfileFileMatch.Expand(@"Store\*\file.txt", @"\\server\share\*\file.txt", List).ToArray(),
+                Is.EqualTo(new[] { (@"Store\sub\file.txt", @"\\server\share\sub\file.txt") }));
+        });
     }
 
     [Test]

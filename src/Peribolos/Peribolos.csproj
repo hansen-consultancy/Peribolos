@@ -11,7 +11,6 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Peribolos</AssemblyName>
     <RootNamespace>Peribolos</RootNamespace>
     <ApplicationIcon>..\..\assets\peribolos.ico</ApplicationIcon>

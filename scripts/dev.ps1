@@ -19,10 +19,15 @@ $ErrorActionPreference = 'Stop'
 # The redirect can't be asked about (such a shell may report no package), so it is looked for: a
 # file written to LocalAppData that lands in some package's LocalCache was redirected.
 $probe = "peribolos-dev-probe-$PID.txt"
-Set-Content (Join-Path $env:LOCALAPPDATA $probe) ''
-$redirected = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
-    Where-Object { Test-Path (Join-Path $_.FullName "LocalCache/Local/$probe") } | Select-Object -First 1
-Remove-Item (Join-Path $env:LOCALAPPDATA $probe)
+$probePath = Join-Path $env:LOCALAPPDATA $probe
+Set-Content $probePath ''
+try {
+    $redirected = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path (Join-Path $_.FullName "LocalCache/Local/$probe") } | Select-Object -First 1
+}
+finally {
+    Remove-Item $probePath -ErrorAction SilentlyContinue
+}
 if ($redirected) {
     throw "This shell's AppData writes are redirected into $($redirected.FullName). Run dev.ps1 from your own terminal."
 }

@@ -24,13 +24,13 @@ static class Cli
             {
                 "apps" => Apps(json),
                 "render" => Render(positional.ElementAtOrDefault(0)),
-                "check" => Check(positional.ElementAtOrDefault(0)),
-                "new" => New(positional.ElementAtOrDefault(0), Option(args, "--exe"), Option(args, "--name")),
+                "check" => Check(positional.ElementAtOrDefault(0), json),
+                "new" => New(positional.ElementAtOrDefault(0), Option(args, "--exe"), Option(args, "--name"), json),
                 "denials" => Denials(positional.ElementAtOrDefault(0), json, args.Contains("--all")),
                 _ => 2,
             };
         }
-        catch (Exception e) when (e is PolicyException or JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is PolicyException or JsonException or InvalidOperationException or KeyNotFoundException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(e.Message);
             return 1;
@@ -99,16 +99,19 @@ static class Cli
     }
 
     /// <summary>Parses a definition file and renders it for this user, without installing it.</summary>
-    static int Check(string? file)
+    static int Check(string? file, bool json)
     {
         if (file is null) return 2;
         var app = AppDefinition.Parse(File.ReadAllText(file), file);
         Program.Render(app);
-        Console.WriteLine($"ok: {app.Id} ({app.Name}) renders for this user.");
+        if (json)
+            Console.WriteLine(JsonSerializer.Serialize(new { ok = true, app.Id, app.Name, source = file }, Indented));
+        else
+            Console.WriteLine($"ok: {app.Id} ({app.Name}) renders for this user.");
         return 0;
     }
 
-    static int New(string? id, string? exe, string? name)
+    static int New(string? id, string? exe, string? name, bool json)
     {
         if (id is null || exe is null)
         {
@@ -120,18 +123,30 @@ static class Cli
             Console.Error.WriteLine($"{exe} doesn't exist.");
             return 1;
         }
+        name ??= FileVersionInfo.GetVersionInfo(exe).ProductName is { Length: > 0 } product ? product : Path.GetFileNameWithoutExtension(exe);
+        var definition = AppDefinition.Scaffold(id, name, exe);
+        // Parsed before writing: a product name can hold characters a definition's name may not.
+        try { AppDefinition.Parse(definition, id + ".json"); }
+        catch (PolicyException e)
+        {
+            Console.Error.WriteLine(e.Message + " Choose one with --name.");
+            return 1;
+        }
         var target = Path.Combine(Program.UserApps, id + ".json");
         if (File.Exists(target))
         {
             Console.Error.WriteLine($"{target} exists already; edit it, or delete it first.");
             return 1;
         }
-        name ??= FileVersionInfo.GetVersionInfo(exe).ProductName is { Length: > 0 } product ? product : Path.GetFileNameWithoutExtension(exe);
-        var definition = AppDefinition.Scaffold(id, name, exe);
         Directory.CreateDirectory(Program.UserApps);
         File.WriteAllText(target, definition);
-        Console.WriteLine(target);
-        Console.WriteLine($"Next: launch {id}, use it, close it, then run: denials {id}");
+        if (json)
+            Console.WriteLine(JsonSerializer.Serialize(new { path = target, id, name }, Indented));
+        else
+        {
+            Console.WriteLine(target);
+            Console.WriteLine($"Next: launch {id}, use it, close it, then run: denials {id}");
+        }
         return 0;
     }
 

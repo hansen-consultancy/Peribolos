@@ -7,6 +7,22 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Drive-root grants and host-only state checks.** `PolicyRenderer` now refuses drive-root grants
+  (such as `C:\`), user definitions (`%LOCALAPPDATA%\Peribolos\apps`), other apps' container
+  folders, and `captureDenials` paths targeting Peribolos's own folders.
+- **Profile seeding and concurrent launches.** `launch` writes a per-launch policy file and ignores
+  pre-existing sandboxes when copying `profileFiles`, preventing cross-container profile seeding and
+  policy-file races.
+- **Tray stability and idle CPU.** The WinEvent hook skips Peribolos's own glow windows and ignores
+  unrelated window events, `Glow` handles empty/closing window bounds without crashing, and icons
+  and process handles are disposed cleanly.
+- **CLI and definition parsing.** `check` and `new` honour `--json`, malformed definitions with
+  `null` or wrong-typed entries are skipped cleanly (including during install/update shortcut
+  hooks), and `denials` classifies read denials inside read-only grants and nested read-write grants
+  accurately.
+
 ## [0.1.3] - 2026-11-30
 
 ### Added

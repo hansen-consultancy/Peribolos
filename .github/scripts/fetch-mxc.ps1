@@ -24,7 +24,8 @@ if ($actual -ne $Sha256) { throw "MXC $Tag download has SHA-256 $actual, expecte
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
-    $entry = $archive.GetEntry("$Arch/wxc-exec.exe") ?? $(throw "MXC $Tag has no $Arch/wxc-exec.exe.")
+    $entry = $archive.GetEntry("$Arch/wxc-exec.exe")
+    if (-not $entry) { throw "MXC $Tag has no $Arch/wxc-exec.exe." }
     $target = Join-Path $OutDir 'wxc-exec.exe'
     [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true)
 }
