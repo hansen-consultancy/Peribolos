@@ -10,6 +10,8 @@ GitHub are its section below.
 ### Added
 
 - **`*` segments in `profileFiles`** host paths, for folder names generated per user.
+- **`launch <app> <file...>`** opens files outside the app's grants: each is granted to that launch
+  only, read-only unless the definition sets `"openFiles": "readwrite"`. Notepad++ does.
 
 ### Fixed
 

@@ -25,7 +25,7 @@ packs it.
 | Command | What it does |
 |---|---|
 | `Peribolos.exe` | Starts the badge in the tray (once per session). |
-| `Peribolos.exe launch <app>` | Starts `<app>` contained, and the badge if it isn't running. |
+| `Peribolos.exe launch <app> [file...]` | Starts `<app>` contained, and the badge if it isn't running. Files named are granted to that launch only and passed to the app. |
 | `Peribolos.exe shortcut <app>` | Adds `<app> (contained)` to the Start menu and says where. |
 | `Peribolos.exe list` | Prints the visible windows and whether each is contained. |
 
@@ -80,6 +80,10 @@ profile appears, racing the app's startup; a missing host file is skipped. A `*`
 host path matches folder names generated per user (.NET's `IsolatedStorage`, say): every match is
 copied, and the target's `*` segments, in the same order, take the names matched.
 
+`openFiles` says what a launch may do with the files named after `launch <app>`: `"read"` (the
+default) or `"readwrite"`. Each file, not its folder, is granted to that launch only and appended
+to the app's command line.
+
 Peribolos refuses a policy that grants its own install folder, the folder its policies and icons
 live in, `{data}` itself or anything above them. A container that could rewrite its own policy, its
 relaunch icon or the program that launches it would not be contained.
@@ -110,7 +114,8 @@ The shipped `linqpad9` definition:
 
 The shipped `notepadpp` definition **reads** `C:\Program Files\Notepad++` (its plugins included, so
 none can be added from inside), **writes** its settings (`%APPDATA%\Notepad++`) and your Documents,
-and has **no network**. Files outside Documents can't be opened, not even by dragging them in. The
+and has **no network**. A file outside Documents opens only when named at launch
+(`launch notepadpp <file>`), which also lets it save that file; dragging one in doesn't work. The
 Plugins Admin and the updater can't change the install folder: update Notepad++ uncontained.
 
 ### Apps that don't run contained yet

@@ -28,14 +28,20 @@ public static partial class PolicyRenderer
     /// launches it is not contained.
     /// </param>
     /// <param name="documents">The user's Documents folder, <c>{documents}</c>, which may be redirected (to OneDrive, say).</param>
+    /// <param name="open">
+    /// Full paths of files to open: each is granted for this launch only, read-only unless the definition
+    /// says <c>"openFiles": "readwrite"</c>, and added to the command line.
+    /// </param>
     public static RenderedPolicy Render(
         AppDefinition app,
         string dataFolder,
         string documents,
         IReadOnlyList<string> hostOnly,
         Func<string, string> expandEnvironment,
-        Func<string, bool> directoryExists)
+        Func<string, bool> directoryExists,
+        IReadOnlyList<string>? open = null)
     {
+        open ??= [];
         var install = app.Install.Select(expandEnvironment).FirstOrDefault(directoryExists)
             ?? throw new PolicyException($"{app.Name} isn't installed: none of {string.Join(", ", app.Install.Select(expandEnvironment))} exists.");
 
@@ -71,6 +77,10 @@ public static partial class PolicyRenderer
                 throw new PolicyException($"{app.Name}: the policy grants {grant}; grant subfolders of {{data}} instead.");
         }
 
+        foreach (var file in open)
+            if (hostOnly.Any(h => IsSameOrUnder(file, h)))
+                throw new PolicyException($"{app.Name} can't open {file}: it belongs to Peribolos itself or its policies.");
+
         // A missing read-only folder (an optional plugins folder, say) is left out: MXC refuses a
         // grant for a path that doesn't exist. Read-write grants are where the app keeps its state,
         // so they are created instead.
@@ -78,6 +88,16 @@ public static partial class PolicyRenderer
         {
             filesystem["readonlyPaths"] = new JsonArray([.. readOnly.Where(directoryExists).Select(p => JsonValue.Create(p))]);
             filesystem["readwritePaths"] = new JsonArray([.. readWrite.Select(p => JsonValue.Create(p))]);
+        }
+
+        // Granted after the folders, so neither is filtered out as a missing folder nor created as one.
+        if (open.Count > 0)
+        {
+            filesystem ??= (JsonObject)(policy["filesystem"] = new JsonObject());
+            var grants = (filesystem[app.OpenFilesWritable ? "readwritePaths" : "readonlyPaths"] ??= new JsonArray()).AsArray();
+            foreach (var file in open) grants.Add(file);
+            if (policy["process"]?["commandLine"] is JsonValue commandLine)
+                policy["process"]!["commandLine"] = commandLine.GetValue<string>() + string.Concat(open.Select(f => $" \"{f}\""));
         }
 
         var directories = new List<string>(readWrite);
