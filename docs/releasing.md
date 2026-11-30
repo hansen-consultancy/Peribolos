@@ -54,7 +54,10 @@ publishes an unsigned release.
 Optionally add the `DENYLIST` secret (one name per line) that CI's denylist job checks every file
 against.
 
+Installed copies find a release through GitHub's latest (non-prerelease) release, in their own
+architecture's channel, and update from the tray (`src/Peribolos/Updater.cs`). A release is
+therefore live for everyone the moment it is published.
+
 ## Not covered yet
 
-- In-app updates: Velopack's install hooks run, but the app doesn't check for updates yet.
 - winget.

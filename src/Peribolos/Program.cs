@@ -36,11 +36,18 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        VelopackApp.Build().Run();
+        // A downloaded update is applied by the tray, never at startup: applying stops every process
+        // running from the install folder, the containers' wxc-exec among them.
+        VelopackApp.Build()
+            .SetAutoApplyOnStartup(false)
+            .OnAfterInstallFastCallback(_ => Shortcuts.Restore(LoadApps()))
+            .OnAfterUpdateFastCallback(_ => Shortcuts.Restore(LoadApps()))
+            .OnBeforeUninstallFastCallback(_ => Shortcuts.RemoveFiles(LoadApps()))
+            .Run();
         var console = args.FirstOrDefault() is { } command && (command == "list" || Cli.Commands.Contains(command));
         if (console) Native.AttachConsole(-1);
         var problems = new List<string>();
-        Apps = AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps], problems);
+        Apps = LoadApps(problems);
         Problems = problems;
         if (console)
             foreach (var p in Problems) Console.Error.WriteLine("Skipped: " + p);
@@ -50,7 +57,7 @@ static class Program
         {
             case "list": return List();
             case "launch": return Launch(args.ElementAtOrDefault(1), args.Skip(2).ToArray());
-            case "shortcut": return Shortcut(args.ElementAtOrDefault(1));
+            case "shortcut": return Shortcut(args.ElementAtOrDefault(1), args.Contains("--remove"));
             case null: break;
             default:
                 MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app> [file...], shortcut <app>, list, apps, render <app>, check <file>, new <id> --exe <path> or denials <app>.", Title);
@@ -63,6 +70,9 @@ static class Program
         Application.Run(new Tray());
         return 0;
     }
+
+    static IReadOnlyList<AppDefinition> LoadApps(ICollection<string>? problems = null) =>
+        AppDefinition.LoadAll([Path.Combine(AppContext.BaseDirectory, "apps"), UserApps], problems);
 
     static int List()
     {
@@ -200,15 +210,18 @@ static class Program
     /// <summary>Folders no policy may grant: see <see cref="PolicyRenderer.Render"/>.</summary>
     static string[] HostOnly => [AppContext.BaseDirectory, Policies, Icons];
 
-    static int Shortcut(string? name)
+    static int Shortcut(string? name, bool remove)
     {
         // A message box, not the console: the shell doesn't wait for a GUI program, so console output
         // would land after its next prompt.
         if (Pick(name) is not { } app) return 2;
-        var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), app.ShortcutName + ".lnk");
-        var icon = Badges.EnsureIcon(app);
-        Native.CreateShortcut(lnk, Environment.ProcessPath!, $"launch {app.Id}", icon, app.AppUserModelId, app.ShortcutName);
-        MessageBox.Show($"Created {lnk}\n\nOpen it from Start, then pin its taskbar button.\nTo remove it, delete that file.", Title);
+        if (remove)
+        {
+            MessageBox.Show(Shortcuts.Remove(app) is { } removed ? $"Removed {removed}" : $"{app.ShortcutName} had no shortcut.", Title);
+            return 0;
+        }
+        var lnk = Shortcuts.Create(app);
+        MessageBox.Show($"Created {lnk}\n\nOpen it from Start, then pin its taskbar button. Updates keep it.\nTo remove it: shortcut {app.Id} --remove", Title);
         return 0;
     }
 

@@ -13,6 +13,8 @@ sealed class Tray : ApplicationContext
     readonly Native.WinEventProc proc;
     readonly List<nint> hooks = [];
     readonly System.Windows.Forms.Timer sweep = new() { Interval = 2000 };
+    readonly Updater updater = new();
+    bool restart;
 
     public Tray()
     {
@@ -24,6 +26,8 @@ sealed class Tray : ApplicationContext
             ContextMenuStrip = new ContextMenuStrip(),
         };
         icon.ContextMenuStrip.Items.Add("Exit", null, (_, _) => ExitThread());
+        updater.Downloaded += OfferUpdate;
+        Shortcuts.Sync(Program.Apps);
         proc = OnEvent;
         // FOREGROUND; MINIMIZESTART/END; OBJECT CREATE..NAMECHANGE (show, hide, reorder, location, name).
         foreach (var (min, max) in new[] { (0x0003u, 0x0003u), (0x0016u, 0x0017u), (0x8001u, 0x800Cu) })
@@ -31,6 +35,22 @@ sealed class Tray : ApplicationContext
         sweep.Tick += (_, _) => Refresh();
         sweep.Start();
         Refresh();
+    }
+
+    void OfferUpdate()
+    {
+        var version = updater.Ready!.Version;
+        icon.ContextMenuStrip!.Items.Insert(0, new ToolStripMenuItem($"Restart to update to {version}", null, (_, _) =>
+        {
+            if (Updater.ContainersRunning())
+            {
+                MessageBox.Show($"Close your contained apps first: updating stops them.\n\nOtherwise Peribolos updates to {version} when it exits.", "Peribolos");
+                return;
+            }
+            restart = true;
+            ExitThread();
+        }));
+        icon.ShowBalloonTip(3000, "Peribolos", $"Peribolos {version} is ready. It installs when Peribolos exits, or from this menu.", ToolTipIcon.Info);
     }
 
     void OnEvent(nint hook, uint ev, nint hwnd, int idObject, int idChild, uint thread, uint time)
@@ -97,6 +117,8 @@ sealed class Tray : ApplicationContext
         }
         foreach (var g in glows.Values) g.Dispose();
         icon.Visible = false;
+        updater.ApplyAfterExit(restart);
+        updater.Dispose();
         base.ExitThreadCore();
     }
 }

@@ -12,6 +12,10 @@ marks every contained window so you can tell it apart from the normal copy.
   title, swaps its icon for the app's icon with a green dot, and gives it its own taskbar button.
   Pin that button and it relaunches the contained copy.
 - **Shortcut.** `Peribolos.exe shortcut linqpad9` adds *LINQPad 9 (contained)* to the Start menu.
+  Updates and reinstalls keep it.
+- **Updates itself.** The tray looks for a new release at start and every six hours and downloads
+  it. It installs when Peribolos exits, or from the tray menu's *Restart to update*, but never while
+  a contained app runs: updating would stop it.
 
 Whether a window is contained is read from its process token (`TokenIsAppContainer`), never from
 how it was started. An uncontained copy of the same program gets no glow, however it was launched.
@@ -27,6 +31,7 @@ packs it.
 | `Peribolos.exe` | Starts the badge in the tray (once per session). |
 | `Peribolos.exe launch <app> [file...]` | Starts `<app>` contained, and the badge if it isn't running. Files named are granted to that launch only and passed to the app. |
 | `Peribolos.exe shortcut <app>` | Adds `<app> (contained)` to the Start menu and says where. |
+| `Peribolos.exe shortcut <app> --remove` | Removes it, so updates don't bring it back. |
 | `Peribolos.exe list` | Prints the visible windows and whether each is contained. |
 
 `<app>` is an app definition's id, name or program name.
