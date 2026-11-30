@@ -47,8 +47,18 @@ public sealed partial record AppDefinition(
         var files = Strings(root["files"]);
         var profileFiles = Strings(root["profileFiles"]);
         var policy = root["policy"] as JsonObject ?? throw new PolicyException($"{source}: \"policy\" is missing.");
-        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy) { Source = source };
+        var openFiles = root["openFiles"]?.GetValue<string>() ?? "read";
+        if (openFiles is not ("read" or "readwrite"))
+            throw new PolicyException($"{source}: \"openFiles\" is \"read\" or \"readwrite\".");
+        return new AppDefinition(id, Required("name"), exe, install, files, profileFiles, policy)
+        {
+            Source = source,
+            OpenFilesWritable = openFiles == "readwrite",
+        };
     }
+
+    /// <summary>A file named on <c>launch</c> may be written, not only read (<c>"openFiles": "readwrite"</c>).</summary>
+    public bool OpenFilesWritable { get; init; }
 
     /// <summary>Where the definition was read from: its file, for one loaded by <see cref="LoadAll"/>.</summary>
     public string Source { get; init; } = "";

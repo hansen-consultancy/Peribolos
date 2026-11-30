@@ -13,6 +13,8 @@ GitHub are its section below.
   when it exits, or from *Restart to update*; never while a contained app runs.
 - **Shortcuts survive updates and reinstalls.** `shortcut <app> --remove` removes one for good.
 - **`*` segments in `profileFiles`** host paths, for folder names generated per user.
+- **`launch <app> <file...>`** opens files outside the app's grants: each is granted to that launch
+  only, read-only unless the definition sets `"openFiles": "readwrite"`. Notepad++ does.
 
 ### Fixed
 

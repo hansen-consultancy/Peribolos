@@ -3,6 +3,7 @@
   "name": "Notepad++",
   "exe": "notepad++.exe",
   "install": ["%ProgramFiles%\\Notepad++"],
+  "openFiles": "readwrite",
   "policy": {
     "version": "1.0.0",
     "containment": "processcontainer",

@@ -1,7 +1,7 @@
 // Peribolos: run desktop apps in a Microsoft MXC process container, and mark their windows.
 //
 //   Peribolos.exe                  tray mode: green glow, " [contained]" title, own taskbar button
-//   Peribolos.exe launch <app>     start an app in its MXC policy (starts tray mode too)
+//   Peribolos.exe launch <app> [file...]   start an app in its MXC policy, granted those files (starts tray mode too)
 //   Peribolos.exe shortcut <app>   add "<app> (contained)" to the Start menu
 //   Peribolos.exe list             print visible windows and whether each is contained
 //   Peribolos.exe apps|render|check|new|denials   write and troubleshoot app definitions (Cli.cs)
@@ -56,11 +56,11 @@ static class Program
         switch (args.FirstOrDefault())
         {
             case "list": return List();
-            case "launch": return Launch(args.ElementAtOrDefault(1));
+            case "launch": return Launch(args.ElementAtOrDefault(1), args.Skip(2).ToArray());
             case "shortcut": return Shortcut(args.ElementAtOrDefault(1), args.Contains("--remove"));
             case null: break;
             default:
-                MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app>, shortcut <app>, list, apps, render <app>, check <file>, new <id> --exe <path> or denials <app>.", Title);
+                MessageBox.Show($"Unknown command \"{args[0]}\".\n\nUse: launch <app> [file...], shortcut <app>, list, apps, render <app>, check <file>, new <id> --exe <path> or denials <app>.", Title);
                 return 2;
         }
 
@@ -94,9 +94,23 @@ static class Program
         return null;
     }
 
-    static int Launch(string? name)
+    /// <param name="open">Files to open in the app, granted to this launch only.</param>
+    static int Launch(string? name, string[] open)
     {
         if (Pick(name) is not { } app) return 2;
+        open = [.. open.Select(Path.GetFullPath)];
+        if (open.FirstOrDefault(f => !File.Exists(f)) is { } missing)
+        {
+            MessageBox.Show($"{missing} isn't a file.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+        // Wider than HostOnly: an app handed a definition in UserApps, or another app's container
+        // file, could widen its own grants on the next launch.
+        if (open.FirstOrDefault(f => PolicyRenderer.IsSameOrUnder(f, Root) || PolicyRenderer.IsSameOrUnder(f, AppContext.BaseDirectory)) is { } own)
+        {
+            MessageBox.Show($"{app.Name} can't open {own}: it belongs to Peribolos.", Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
         var wxc = Path.Combine(AppContext.BaseDirectory, "mxc", "wxc-exec.exe");
         if (!File.Exists(wxc))
         {
@@ -107,7 +121,7 @@ static class Program
         RenderedPolicy rendered;
         try
         {
-            rendered = Render(app);
+            rendered = Render(app, open);
         }
         catch (PolicyException e)
         {
@@ -187,8 +201,8 @@ static class Program
     }
 
     /// <summary>The app's policy for this user, as <c>launch</c> runs it. Throws <see cref="PolicyException"/>.</summary>
-    public static RenderedPolicy Render(AppDefinition app) =>
-        PolicyRenderer.Render(app, DataFolder(app), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists);
+    public static RenderedPolicy Render(AppDefinition app, IReadOnlyList<string>? open = null) =>
+        PolicyRenderer.Render(app, DataFolder(app), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), HostOnly, Environment.ExpandEnvironmentVariables, Directory.Exists, open);
 
     /// <summary>The app's container-only folder, <c>{data}</c>.</summary>
     public static string DataFolder(AppDefinition app) => Path.Combine(Containers, app.Id);
