@@ -7,14 +7,17 @@ GitHub are its section below.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-30
+
 ### Fixed
 
-- **Drive-root grants and host-only state checks.** `PolicyRenderer` now refuses drive-root grants
-  (such as `C:\`), user definitions (`%LOCALAPPDATA%\Peribolos\apps`), other apps' container
+- **Drive-root grants and host-only state checks.** `PolicyRenderer` now refuses a drive-root grant
+  (such as `C:\`) on the drive holding Peribolos's folders, user definitions (`%LOCALAPPDATA%\Peribolos\apps`), other apps' container
   folders, and `captureDenials` paths targeting Peribolos's own folders.
 - **Profile seeding and concurrent launches.** `launch` writes a per-launch policy file and ignores
-  pre-existing sandboxes when copying `profileFiles`, preventing cross-container profile seeding and
-  policy-file races.
+  pre-existing sandboxes when copying `profileFiles`, so a launch no longer seeds an already running
+  container's profile or rewrites another launch's policy. Two launches started at the same moment
+  can still pick each other's profile.
 - **Tray stability and idle CPU.** The WinEvent hook skips Peribolos's own glow windows and ignores
   unrelated window events, `Glow` handles empty/closing window bounds without crashing, and icons
   and process handles are disposed cleanly.
@@ -81,7 +84,8 @@ GitHub are its section below.
 - **A Start-menu shortcut** for the contained copy: `Peribolos.exe shortcut linqpad9`.
 - **Your own apps** as JSON definitions in `%LOCALAPPDATA%\Peribolos\apps`.
 
-[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hansen-consultancy/Peribolos/compare/v0.1.0...v0.1.1
