@@ -15,7 +15,12 @@ sealed class Updater : IDisposable
     const string Repository = "https://github.com/hansen-consultancy/Peribolos";
 
     readonly UpdateManager manager = new(new GithubSource(Repository, null, false));
-    readonly System.Windows.Forms.Timer timer = new() { Interval = (int)TimeSpan.FromHours(6).TotalMilliseconds };
+    static readonly int Every = (int)TimeSpan.FromHours(6).TotalMilliseconds;
+
+    // The first check is a tick too, not a call from the constructor: the tray is built before
+    // Application.Run installs WinForms' SynchronizationContext, so a check started there would
+    // resume, and raise Downloaded, on a thread-pool thread. A tick runs in the message loop.
+    readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
 
     /// <summary>The downloaded release, once there is one.</summary>
     public VelopackAsset? Ready { get; private set; }
@@ -26,9 +31,12 @@ sealed class Updater : IDisposable
     public Updater()
     {
         if (!manager.IsInstalled) return;
-        timer.Tick += async (_, _) => await Check();
+        timer.Tick += async (_, _) =>
+        {
+            timer.Interval = Every;
+            await Check();
+        };
         timer.Start();
-        _ = Check();
     }
 
     async Task Check()
